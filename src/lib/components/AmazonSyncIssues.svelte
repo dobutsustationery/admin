@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import {
     collection,
     doc,
@@ -23,6 +23,7 @@
     projectAmazonSync,
     amazonSyncIssues,
     batchAmazonSync,
+    isOfferPreparationIssue,
     type AmazonSyncIssue,
     type AmazonSyncRow,
   } from "$lib/amazon-sync-plan";
@@ -40,6 +41,8 @@
   let issueFilter: AmazonSyncIssue = "all";
   let brandFilter: AmazonSyncBrand | "All" = "All";
   let preparingOffers: string[] = [];
+  let preparingItemKeys: string[] | undefined;
+  let preparingIssue: AmazonSyncIssue | null = null;
   let matchRequestIds: string[] = [];
   $: matchError = matchRequestIds.includes(
     $store.amazonCatalog?.lastFailedRequestId,
@@ -163,25 +166,48 @@
   $: visibleGroups = groups.filter(
     (g) => issueFilter === "all" || g.issue === issueFilter,
   );
-  $: supplierRows = rows.filter((r) => r.brand !== "Amifa");
+  $: actionRows = rows.filter(
+    (r) => issueFilter === "all" || r.issues.includes(issueFilter),
+  );
+  $: supplierRows = actionRows.filter((r) => r.brand !== "Amifa");
+  async function prepareOffers(
+    selected: AmazonSyncRow[],
+    issue: AmazonSyncIssue,
+  ) {
+    preparingOffers = selected.map((r) => r.handle);
+    preparingIssue = isOfferPreparationIssue(issue) ? issue : null;
+    preparingItemKeys = preparingIssue
+      ? selected.flatMap((r) =>
+          r.details.filter((d) => d.issue === issue).map((d) => d.key),
+        )
+      : undefined;
+    await tick();
+    document.getElementById("amazon-offer-preparation")?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  }
   async function findMatches(selected: AmazonSyncRow[]) {
     if (!$user?.uid) return;
     busy = true;
     error = "";
     message = "";
     try {
-      const keys = selected.flatMap((r) =>
-        r.details
-          .filter((d) => ["offer_match", "presence"].includes(d.issue))
-          .map((d) => d.key),
-      );
+      const handles = new Set(selected.map((r) => r.handle));
+      const keys = isOfferPreparationIssue(issueFilter)
+        ? selected.flatMap((r) =>
+            r.details.filter((d) => d.issue === issueFilter).map((d) => d.key),
+          )
+        : Object.entries($store.listings.idToHandle as Record<string, string>)
+            .filter(([, handle]) => handles.has(handle))
+            .map(([key]) => key);
       const result = await findAmazonOfferMatches(
         firestore,
         $user.uid,
         keys.map((k) => $store.inventory.idToItem[k]?.janCode || ""),
       );
       matchRequestIds = [...matchRequestIds, ...result.requestIds];
-      message = `Searching ${result.count} barcodes on the server. Open Prepare offers to review the matches.`;
+      message = `Searching ${result.count} barcodes on the server. Results appear under One matched Amazon listing, Multiple possible listings, or New listing required.`;
     } catch (e) {
       error = (e as Error).message;
     } finally {
@@ -308,27 +334,32 @@
       >
     {/each}
   </nav>
-  {#if (brandFilter === "Pilot" || brandFilter === "All") && allRows.some((r) => r.brand === "Pilot")}<p
-    >
-      Pilot approval is still to be verified. You can prepare and test its
-      existing-ASIN offers; any Amazon approval errors appear here.
-    </p>{/if}
   <nav class="filters" aria-label="Filter Amazon sync issues">
     <button
       aria-pressed={issueFilter === "all"}
-      on:click={() => (issueFilter = "all")}
+      on:click={() => {
+        issueFilter = "all";
+        preparingOffers = [];
+      }}
       aria-label={`All listings (${rows.length})`}
       ><strong>{rows.length}</strong>All listings</button
     >
     {#each groups as { issue, label, affected }}
       <button
         aria-pressed={issueFilter === issue}
-        on:click={() => (issueFilter = issue)}
+        on:click={() => {
+          issueFilter = issue;
+          preparingOffers = [];
+        }}
         aria-label={`${label} (${affected.length})`}
         ><strong>{affected.length}</strong>{label}</button
       >
     {/each}
   </nav>
+  <p>
+    Match categories apply to individual variants. A listing can appear in more
+    than one category when its variants have different match results.
+  </p>
   <p>
     One row per listing. Sync listing applies all supported differences
     together. Amifa includes product content, images and relationships. Uni,
@@ -350,26 +381,28 @@
   {#if supplierRows.length}
     <div class="offer-actions">
       <button
-        disabled={busy ||
-          !$user ||
-          !supplierRows.some(
-            (r) =>
-              r.issues.includes("offer_match") || r.issues.includes("presence"),
-          )}
+        disabled={busy || !$user}
         on:click={() => findMatches(supplierRows)}
         >Find ASIN matches in bulk</button
       >
-      <button
-        on:click={() => (preparingOffers = supplierRows.map((r) => r.handle))}
-        >Prepare offers ({supplierRows.length} listings)</button
+      <button on:click={() => prepareOffers(supplierRows, issueFilter)}
+        >Review offers ({supplierRows.length} listings)</button
       >
     </div>
   {/if}
-  {#if preparingOffers.length > 1}
-    <button on:click={() => (preparingOffers = [])}
-      >Close offer preparation</button
-    >
-    <AmazonOfferPreparation handles={preparingOffers} />
+  {#if preparingOffers.length}
+    <div id="amazon-offer-preparation">
+      <h3>
+        {preparingIssue ? amazonSyncIssues[preparingIssue] : "Review offers"}
+      </h3>
+      <button on:click={() => (preparingOffers = [])}
+        >Close offer preparation</button
+      >
+      <AmazonOfferPreparation
+        handles={preparingOffers}
+        itemKeys={preparingItemKeys}
+      />
+    </div>
   {/if}
   {#if !seller}<p>Refresh from Amazon to load your UK seller catalogue.</p>{/if}
   {#if message}<p role="status" class="message">{message}</p>{/if}
@@ -378,24 +411,25 @@
   {#each requestErrors as failure}<p class="error">
       Request {failure.id}: {failure.error}
     </p>{/each}
-  <button
-    class="primary"
-    disabled={busy ||
-      !rows.some(
-        (r) => r.entries.all?.length && !submitted[pendingKey(r.handle, "all")],
-      )}
-    on:click={() =>
-      sync(
-        rows.filter(
+  {#if !isOfferPreparationIssue(issueFilter)}<button
+      class="primary"
+      disabled={busy ||
+        !actionRows.some(
           (r) =>
             r.entries.all?.length && !submitted[pendingKey(r.handle, "all")],
-        ),
-        "all",
-      )}
-    >Sync all listings with changes ({rows.filter(
-      (r) => r.entries.all?.length && !submitted[pendingKey(r.handle, "all")],
-    ).length})</button
-  >
+        )}
+      on:click={() =>
+        sync(
+          actionRows.filter(
+            (r) =>
+              r.entries.all?.length && !submitted[pendingKey(r.handle, "all")],
+          ),
+          "all",
+        )}
+      >Sync all listings with changes ({actionRows.filter(
+        (r) => r.entries.all?.length && !submitted[pendingKey(r.handle, "all")],
+      ).length})</button
+    >{/if}
   <div class="cards">
     {#each visibleGroups as { issue, label, affected } (issue)}
       {@const eligible = affected.filter(
@@ -406,7 +440,7 @@
           ><strong>{label}</strong><span>{affected.length} listing(s)</span
           ></summary
         >
-        {#if issue !== "missing_data" && (!["attention", "processing", "synced", "category", "offer_match"].includes(issue) || eligible.length)}
+        {#if !isOfferPreparationIssue(issue) && issue !== "missing_data" && (!["attention", "processing", "synced", "category"].includes(issue) || eligible.length)}
           <button
             class="primary"
             disabled={busy || !eligible.length}
@@ -414,6 +448,18 @@
             >Sync listings in {label.toLowerCase()} ({eligible.length})</button
           >
         {/if}
+        {#if issue === "offer_match"}<p>
+            Review the matched ASIN and confirm the exact variant and pack size.
+            Save offer choices, then open New listings to sync.
+          </p>{:else if issue === "offer_multiple_matches"}<p>
+            Choose the correct Amazon listing for each variant and pack size.
+            Save the confirmed choices, then open New listings to sync.
+          </p>{:else if issue === "new_listing_required"}<p>
+            No Amazon listing was found for these barcodes. This screen does not
+            create new Uni, Pilot or Zebra catalogue products. You can enter an
+            exact existing ASIN found independently, or create the catalogue
+            listing in Seller Central first.
+          </p>{/if}
         {#if issue === "missing_data"}<p>
             Complete the fields listed for each product using Edit Amazon
             product details. Saving the missing facts updates this list
@@ -457,7 +503,7 @@
                     )}{:else}{row.handle}{/if}</small
                 >
               </div>
-              {#if issue !== "missing_data" && row.entries.all?.length}<button
+              {#if !isOfferPreparationIssue(issue) && issue !== "missing_data" && row.entries.all?.length}<button
                   disabled={busy || !!submitted[pendingKey(row.handle, "all")]}
                   on:click={() => sync([row], "all")}>Sync listing</button
                 >{/if}
@@ -475,17 +521,15 @@
             {#if row.brand === "Amifa"}
               <AmazonProductFactsEditor handle={row.handle} />
             {:else}
-              <button
-                on:click={() =>
-                  (preparingOffers =
-                    preparingOffers.length === 1 &&
-                    preparingOffers[0] === row.handle
-                      ? []
-                      : [row.handle])}>Prepare offers</button
+              <button on:click={() => prepareOffers([row], issue)}
+                >{issue === "new_listing_required"
+                  ? "Enter existing ASIN"
+                  : issue === "offer_multiple_matches"
+                    ? "Choose Amazon listing"
+                    : issue === "offer_match"
+                      ? "Review Amazon match"
+                      : "Prepare offers"}</button
               >
-              {#if preparingOffers.length === 1 && preparingOffers[0] === row.handle}<AmazonOfferPreparation
-                  handles={[row.handle]}
-                />{/if}
             {/if}
             {#each row.details.filter((d) => d.issue === issue && issue !== "missing_data") as d}
               <div class="change">

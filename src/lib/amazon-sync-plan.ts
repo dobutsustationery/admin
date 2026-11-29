@@ -26,7 +26,9 @@ import {
 
 export const amazonSyncIssues = {
   presence: "New listings",
-  offer_match: "Prepare offers",
+  offer_match: "One matched Amazon listing",
+  offer_multiple_matches: "Multiple possible listings",
+  new_listing_required: "New listing required",
   category: "Category",
   missing_data: "Missing product data",
   quantity: "Inventory quantity",
@@ -45,6 +47,10 @@ export const amazonSyncIssues = {
   synced: "In sync",
 } as const;
 export type AmazonSyncIssue = keyof typeof amazonSyncIssues;
+export const isOfferPreparationIssue = (issue: AmazonSyncIssue): boolean =>
+  ["offer_match", "offer_multiple_matches", "new_listing_required"].includes(
+    issue,
+  );
 export const syncAttributes: Partial<Record<AmazonSyncIssue, string[]>> = {
   attributes: [
     "batteries_required",
@@ -536,14 +542,43 @@ export function projectAmazonSync(state: any): AmazonSyncRow[] {
               { ...r.entry, syncIssue: "offer" },
             ];
           } else {
-            detail(
-              r,
-              "offer_match",
-              null,
-              null,
-              r.reason ||
-                "Choose and confirm the exact existing Amazon ASIN, variant and pack size.",
-            );
+            const candidates = r.offerMatch?.candidates || [];
+            const chosenAsin = String(r.decision.asin || "").trim();
+            if (r.offerMatch?.error) {
+              detail(r, "attention", null, null, r.offerMatch.error);
+            } else if (!r.offerMatch?.checked && !chosenAsin) {
+              detail(
+                r,
+                "attention",
+                null,
+                null,
+                "Find ASIN matches first. This barcode has not been checked yet.",
+              );
+            } else if (candidates.length > 1) {
+              detail(
+                r,
+                "offer_multiple_matches",
+                null,
+                null,
+                `${candidates.length} possible Amazon listings. Choose the exact product, variant and pack size, then save offer choices.`,
+              );
+            } else if (candidates.length === 1 || chosenAsin) {
+              detail(
+                r,
+                "offer_match",
+                null,
+                null,
+                `Review ASIN ${chosenAsin || candidates[0].asin}, confirm the exact product, variant and pack size, then save offer choices.`,
+              );
+            } else {
+              detail(
+                r,
+                "new_listing_required",
+                null,
+                null,
+                "No Amazon listing was found for this JAN. A new catalogue listing is needed unless you can identify an exact existing ASIN manually.",
+              );
+            }
           }
           continue;
         }
