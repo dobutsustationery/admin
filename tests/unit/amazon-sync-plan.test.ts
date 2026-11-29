@@ -66,6 +66,24 @@ function fixture(shared = false): any {
     amazonPreparation: structuredClone(initialPreparation),
   };
 }
+function offerLookup(state: any, jan: string, asins: string[], status = 200) {
+  state.amazonCatalog ||= { rawResponsesById: {} };
+  state.amazonCatalog.rawResponsesById[jan] = {
+    kind: "catalog_search_by_jan",
+    key: jan,
+    sellerId: "seller",
+    marketplaceId: UK_MARKETPLACE,
+    fetchedAtMs: 10,
+    ok: status === 200,
+    status,
+    raw: {
+      items: asins.map((asin) => ({
+        asin,
+        summaries: [{ itemName: `Pilot product ${asin}`, brand: "Pilot" }],
+      })),
+    },
+  };
+}
 function observe(state: any, entry: any, overrides: any = {}) {
   const attributes = entry.body.attributes;
   state.amazonAudit.observations[
@@ -558,12 +576,74 @@ it("enumerates missing facts for both children of a shared-JAN family", () => {
 });
 
 describe("supplier brands on the main sync screen", () => {
+  it.each([
+    [[], "new_listing_required"],
+    [["B012345678"], "offer_match"],
+    [["B012345678", "B087654321"], "offer_multiple_matches"],
+  ] as const)("classifies ASIN results %j as %s", (asins, issue) => {
+    const s = fixture();
+    s.listings.handleToListing.paper.title = "Pilot Pens";
+    offerLookup(s, "4542804151534", [...asins]);
+    const row = projectAmazonSync(s)[0];
+    expect(row.issues).toEqual([issue]);
+    expect(row.entries.all).toEqual([]);
+    expect(row.details[0].reason).not.toContain("product type");
+  });
+
+  it("does not call an unchecked or failed lookup a new listing requirement", () => {
+    const s = fixture();
+    s.listings.handleToListing.paper.title = "Pilot Pens";
+    expect(projectAmazonSync(s)[0].issues).toEqual(["attention"]);
+    expect(projectAmazonSync(s)[0].details[0].reason).toContain(
+      "not been checked",
+    );
+    offerLookup(s, "4542804151534", [], 429);
+    const row = projectAmazonSync(s)[0];
+    expect(row.issues).toEqual(["attention"]);
+    expect(row.details[0].reason).toContain("HTTP 429");
+  });
+
+  it("keeps different variants of one listing in their own match categories", () => {
+    const s = fixture();
+    const originalKey = "4542804151534";
+    s.listings.handleToListing.paper.title = "Pilot Pens";
+    const keys = [originalKey, "4902505596698", "4902505664847"];
+    for (const key of keys.slice(1)) {
+      s.inventory.idToItem[key] = {
+        ...s.inventory.idToItem[originalKey],
+        id: key,
+        janCode: key,
+      };
+      s.listings.idToHandle[key] = "paper";
+    }
+    offerLookup(s, keys[0], ["B012345678"]);
+    offerLookup(s, keys[1], []);
+    offerLookup(s, keys[2], ["B087654321", "B098765432"]);
+    let row = projectAmazonSync(s)[0];
+    expect(row.details.map((d) => [d.key, d.issue])).toEqual([
+      [keys[0], "offer_match"],
+      [keys[1], "new_listing_required"],
+      [keys[2], "offer_multiple_matches"],
+    ]);
+    s.amazonPreparation.decisions[preparationScope("seller", keys[0])] = {
+      asin: "B012345678",
+      asinVerified: true,
+    };
+    row = projectAmazonSync(s)[0];
+    expect(row.entries.all?.map((e) => e.itemKey)).toEqual([keys[0]]);
+    expect(row.issues).toContain("presence");
+    expect(row.issues).toContain("new_listing_required");
+    expect(row.issues).toContain("offer_multiple_matches");
+    expect(row.issues).not.toContain("offer_match");
+  });
+
   it.each(["Uni", "uni-ball", "Mitsubishi Pencil", "Zebra", "Pilot"])(
     "prepares %s offers without creating catalogue products",
     (brand) => {
       const s = fixture();
       s.listings.handleToListing.paper.title = `${brand} Pen`;
       s.listings.handleToListing.paper.productCategory = "Unmapped";
+      offerLookup(s, "4542804151534", ["B012345678"]);
       let row = projectAmazonSync(s)[0];
       expect(row.brand).toBe(
         ["uni-ball", "Mitsubishi Pencil"].includes(brand) ? "Uni" : brand,

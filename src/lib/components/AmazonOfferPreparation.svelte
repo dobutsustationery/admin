@@ -12,6 +12,7 @@
   import { findAmazonOfferMatches } from "$lib/amazon-offer-requests";
   import ImageThumbnail from "./ImageThumbnail.svelte";
   export let handles: string[] = [];
+  export let itemKeys: string[] | undefined = undefined;
   let choices: Record<
     string,
     { asin: string; asinVerified: boolean; priceGBP: string; sku: string }
@@ -23,8 +24,10 @@
   let busy = false,
     error = "",
     message = "";
-  $: rows = projectAmazonOfferRows($store).filter((r) =>
-    handles.includes(r.row.family),
+  $: rows = projectAmazonOfferRows($store).filter(
+    (r) =>
+      handles.includes(r.row.family) &&
+      (itemKeys === undefined || itemKeys.includes(r.row.key)),
   );
   $: for (const r of rows) {
     if (!choices[r.row.key])
@@ -137,7 +140,7 @@
         await commit.commit();
       }
       message =
-        "Choices saved. Confirmed offers with stock and a price can now be synced from this screen.";
+        "Choices saved. Open New listings and click Sync listing to publish the confirmed offers.";
     } catch (e) {
       error = (e as Error).message;
     } finally {
