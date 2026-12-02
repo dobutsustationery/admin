@@ -4,15 +4,13 @@
     collection,
     doc,
     writeBatch,
-    runTransaction,
-    getDocs,
     serverTimestamp,
     onSnapshot,
     query,
     where,
   } from "firebase/firestore";
   import { firestore } from "$lib/firebase";
-  import { store, initialSyncReady } from "$lib/store";
+  import { store } from "$lib/store";
   import { user } from "$lib/user-store";
   import ImageThumbnail from "$lib/components/ImageThumbnail.svelte";
   import AmazonOfferPreparation from "./AmazonOfferPreparation.svelte";
@@ -28,18 +26,20 @@
     type AmazonSyncRow,
   } from "$lib/amazon-sync-plan";
   import { amazonExchangeRate } from "$lib/amazon-defaults";
-  import { legacyImageBaselines } from "$lib/amazon-images";
   import { UK_MARKETPLACE } from "$lib/amazon-audit";
   const issueEntries = Object.entries(amazonSyncIssues).filter(
     ([key]) => key !== "all",
   ) as [AmazonSyncIssue, string][];
-  let search = "",
-    error = "",
+  export let search = "";
+  export let compact = false;
+  export let focus: AmazonSyncIssue | null = null;
+  export let brandFilter: AmazonSyncBrand | "All" = "All";
+  let error = "",
     message = "",
     busy = false;
   let submitted: Record<string, string> = {};
   let issueFilter: AmazonSyncIssue = "all";
-  let brandFilter: AmazonSyncBrand | "All" = "All";
+  $: if (focus) issueFilter = focus;
   let preparingOffers: string[] = [];
   let preparingItemKeys: string[] | undefined;
   let preparingIssue: AmazonSyncIssue | null = null;
@@ -94,57 +94,6 @@
       (e) => (error = e.message),
     );
   }
-  let baselineSeller = "";
-  $: if (
-    $initialSyncReady &&
-    $user?.uid &&
-    seller &&
-    baselineSeller !== seller &&
-    Object.keys($store.amazonAudit?.observations || {}).length
-  ) {
-    baselineSeller = seller;
-    initializeImages().catch((e) => (error = e.message));
-  }
-  async function initializeImages() {
-    // Older tabs may have advanced their cursor past facts they did not yet
-    // understand. Recover only the new observation type, never replay inventory.
-    if (!$store.amazonAudit?.pricing) {
-      const facts = await getDocs(
-        query(
-          collection(firestore, "broadcast"),
-          where("type", "==", "amazonAudit/pricing"),
-        ),
-      );
-      for (const fact of facts.docs) store.dispatch(fact.data() as any);
-    }
-    const items = await legacyImageBaselines($store);
-    if (!items.length) {
-      return;
-    }
-    const ref = doc(
-      firestore,
-      "broadcast",
-      `amazon-image-baseline-v1-${seller}`,
-    );
-    const existing = await runTransaction(firestore, async (tx) => {
-      const snapshot = await tx.get(ref);
-      if (snapshot.exists()) return snapshot.data();
-      tx.set(ref, {
-        type: "amazonAudit/imageBaselines",
-        payload: {
-          sellerId: seller,
-          marketplaceId: UK_MARKETPLACE,
-          items,
-          reason:
-            "Existing Amazon images accepted by the operator during source-tracking migration.",
-        },
-        creator: $user!.uid,
-        timestamp: serverTimestamp(),
-      });
-      return null;
-    });
-    if (existing) store.dispatch(existing as any);
-  }
   $: allRows = projectAmazonSync($store);
   $: rows = allRows
     .filter((r) => brandFilter === "All" || r.brand === brandFilter)
@@ -161,7 +110,11 @@
       affected: rows.filter((r) => r.issues.includes(issue)),
     }))
     .filter((group) => group.affected.length > 0);
-  $: if (issueFilter !== "all" && !groups.some((g) => g.issue === issueFilter))
+  $: if (
+    !focus &&
+    issueFilter !== "all" &&
+    !groups.some((g) => g.issue === issueFilter)
+  )
     issueFilter = "all";
   $: visibleGroups = groups.filter(
     (g) => issueFilter === "all" || g.issue === issueFilter,
@@ -315,69 +268,72 @@
 </script>
 
 <section class="sync-issues" aria-label="Amazon sync issues">
-  <h2>Amazon sync issues</h2>
-  <nav class="filters" aria-label="Filter Amazon brands">
-    <button
-      aria-pressed={brandFilter === "All"}
-      on:click={() => {
-        brandFilter = "All";
-        preparingOffers = [];
-      }}>All brands ({allRows.length})</button
-    >
-    {#each amazonSyncBrands as brand}
+  {#if !compact}
+    <h2>Amazon sync issues</h2>
+    <nav class="filters" aria-label="Filter Amazon brands">
       <button
-        aria-pressed={brandFilter === brand}
+        aria-pressed={brandFilter === "All"}
         on:click={() => {
-          brandFilter = brand;
+          brandFilter = "All";
           preparingOffers = [];
-        }}>{brand} ({allRows.filter((r) => r.brand === brand).length})</button
+        }}>All brands ({allRows.length})</button
       >
-    {/each}
-  </nav>
-  <nav class="filters" aria-label="Filter Amazon sync issues">
-    <button
-      aria-pressed={issueFilter === "all"}
-      on:click={() => {
-        issueFilter = "all";
-        preparingOffers = [];
-      }}
-      aria-label={`All listings (${rows.length})`}
-      ><strong>{rows.length}</strong>All listings</button
-    >
-    {#each groups as { issue, label, affected }}
+      {#each amazonSyncBrands as brand}
+        <button
+          aria-pressed={brandFilter === brand}
+          on:click={() => {
+            brandFilter = brand;
+            preparingOffers = [];
+          }}>{brand} ({allRows.filter((r) => r.brand === brand).length})</button
+        >
+      {/each}
+    </nav>
+    <nav class="filters" aria-label="Filter Amazon sync issues">
       <button
-        aria-pressed={issueFilter === issue}
+        aria-pressed={issueFilter === "all"}
         on:click={() => {
-          issueFilter = issue;
+          issueFilter = "all";
           preparingOffers = [];
         }}
-        aria-label={`${label} (${affected.length})`}
-        ><strong>{affected.length}</strong>{label}</button
+        aria-label={`All listings (${rows.length})`}
+        ><strong>{rows.length}</strong>All listings</button
       >
-    {/each}
-  </nav>
-  <p>
-    Match categories apply to individual variants. A listing can appear in more
-    than one category when its variants have different match results.
-  </p>
-  <p>
-    One row per listing. Sync listing applies all supported differences
-    together. Amifa includes product content, images and relationships. Uni,
-    Zebra and Pilot sync offers for existing ASINs: price and stock only. Amazon
-    approvals and Featured Offer decisions remain visible when they need
-    attention. Price: EUR × {rate} → GBP.
-  </p>
-  <p>
-    <a href="/amazon-categories">Amazon category mappings and exchange rate</a>
-    · {allRows.length} stocked or existing listings
-  </p>
-  <label
-    >Search listings <input
-      type="search"
-      bind:value={search}
-      placeholder="Title, JAN or SKU"
-    /></label
-  >
+      {#each groups as { issue, label, affected }}
+        <button
+          aria-pressed={issueFilter === issue}
+          on:click={() => {
+            issueFilter = issue;
+            preparingOffers = [];
+          }}
+          aria-label={`${label} (${affected.length})`}
+          ><strong>{affected.length}</strong>{label}</button
+        >
+      {/each}
+    </nav>
+    <p>
+      Match categories apply to individual variants. A listing can appear in
+      more than one category when its variants have different match results.
+    </p>
+    <p>
+      One row per listing. Sync listing applies all supported differences
+      together. Amifa includes product content, images and relationships. Uni,
+      Zebra and Pilot sync offers for existing ASINs: price and stock only.
+      Amazon approvals and Featured Offer decisions remain visible when they
+      need attention. Price: EUR × {rate} → GBP.
+    </p>
+    <p>
+      <a href="/amazon-categories">Amazon category mappings and exchange rate</a
+      >
+      · {allRows.length} stocked or existing listings
+    </p>
+    <label
+      >Search listings <input
+        type="search"
+        bind:value={search}
+        placeholder="Title, JAN or SKU"
+      /></label
+    >
+  {/if}
   {#if supplierRows.length}
     <div class="offer-actions">
       <button

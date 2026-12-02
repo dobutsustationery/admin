@@ -1,5 +1,5 @@
 <script lang="ts">
-  import AmazonSyncIssues from "$lib/components/AmazonSyncIssues.svelte";
+  import AmazonSyncDashboard from "$lib/components/AmazonSyncDashboard.svelte";
   import { onMount, onDestroy, tick } from "svelte";
   import ImageThumbnail from "$lib/components/ImageThumbnail.svelte";
   import {
@@ -614,20 +614,12 @@
     <div>
       <h1>Amazon listings</h1>
       <p>
-        Compare your catalogue with Amazon UK, resolve exceptions and sync
-        changes.
+        Resolve listing issues across the UK and EU. Create ASINs and sync
+        catalogue changes through the UK source store.
       </p>
     </div>
-    <button
-      class="primary"
-      disabled={busy || !!refreshStarted || latest?.status === "waiting"}
-      on:click={() => refresh()}
-      >{refreshStarted || latest?.status === "waiting"
-        ? "Refreshing from Amazon..."
-        : "Refresh from Amazon"}</button
-    >
   </header>
-  {#if $initialSyncReady}<AmazonSyncIssues />{/if}
+  {#if $initialSyncReady}<AmazonSyncDashboard />{/if}
   <details>
     <summary>Advanced Amazon preparation and diagnostics</summary>
     <div class="status" aria-live="polite">

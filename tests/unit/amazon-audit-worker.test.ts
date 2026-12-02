@@ -327,3 +327,290 @@ it("records Featured Offer responses and discovers failed children omitted by ca
   expect(jobs).toContain("hidden-child");
   expect(jobs).toContain("orphan");
 });
+
+const compliance = createRequire(import.meta.url)(
+  "../../functions/shared/amazon-compliance-worker.cjs",
+);
+const DE = "A1PA6795UKMFR9";
+describe("European marketplace audit and GPSR repairs", () => {
+  it("discovers participating EU stores, keeps cursors separate and never requests UK pricing for EU offers", async () => {
+    const mem = database();
+    const reads: string[] = [],
+      prices: string[] = [];
+    const w = createWorker({
+      db: mem.db,
+      getConfig: () => config,
+      getToken: async () => "token",
+      now: () => 1000,
+      readMarketplaces: async () =>
+        ok({
+          payload: [config.marketplaceId, DE, "US"].map((id) => ({
+            marketplace: { id },
+            participation: { isParticipating: true },
+          })),
+        }),
+      read: async ({ config: c }: any) => {
+        reads.push(c.marketplaceId);
+        return ok({ items: [accepted] });
+      },
+      readPricing: async ({ config: c }: any) => {
+        prices.push(c.marketplaceId);
+        return ok({});
+      },
+    });
+    const request = {
+      creator: "u",
+      marketplaceId: config.marketplaceId,
+      scope: "europe",
+      mode: "catalogue",
+    };
+    mem.docs.set(`${REQUESTS}/eu`, request);
+    await w.enqueue("eu", request);
+    await w.enqueue("eu", request);
+    expect(
+      [...mem.docs.keys()].filter((k) => k.startsWith(JOBS + "/")),
+    ).toHaveLength(2);
+    await w.tick();
+    expect(reads.sort()).toEqual([config.marketplaceId, DE].sort());
+    expect(prices).toEqual([config.marketplaceId]);
+    expect(
+      [...mem.docs.values()].filter(
+        (d) => d.type === "amazonAudit/marketplaces",
+      ),
+    ).toHaveLength(1);
+  });
+  it("does not turn failed marketplace discovery into an apparently complete UK-only audit", async () => {
+    const mem = database();
+    const w = createWorker({
+      db: mem.db,
+      getConfig: () => config,
+      getToken: async () => "token",
+      read: async () => ok({}),
+      readMarketplaces: async () => ({ status: 403, data: {} }),
+    });
+    await expect(
+      w.enqueue("eu", {
+        creator: "u",
+        marketplaceId: config.marketplaceId,
+        scope: "europe",
+        mode: "catalogue",
+      }),
+    ).rejects.toThrow("discover");
+    expect(mem.docs.size).toBe(0);
+  });
+  const request = {
+    creator: "u",
+    sellerId: "seller",
+    kind: "manufacturer",
+    value: "maker@example.com",
+    targets: [{ sku: "sku", marketplaceId: DE }],
+  };
+  function repairSetup(read: any, write: any) {
+    const mem = database();
+    const readbacks: any[] = [];
+    const w = compliance.createWorker({
+      db: mem.db,
+      getConfig: () => config,
+      getToken: async () => "token",
+      read,
+      write,
+      enqueueReadback: async (...args: any[]) => readbacks.push(args),
+      now: () => 1000,
+    });
+    mem.docs.set(`${compliance.REQUESTS}/fix`, request);
+    return { ...mem, w, readbacks };
+  }
+  it("records accepted partial updates and rechecks the same EU offer without claiming clearance", async () => {
+    let sent: any;
+    const raw = {
+      summaries: [{ marketplaceId: DE, productType: "SELF_STICK_NOTE" }],
+      attributes: { purchasable_offer: [{ price: 8 }] },
+      issues: [{ code: "100632", severity: "ERROR" }],
+    };
+    const s = repairSetup(
+      async () => ok(raw),
+      async (v: any) => {
+        sent = v;
+        return ok({ status: "ACCEPTED" });
+      },
+    );
+    await s.w.enqueue("fix", request);
+    await s.w.enqueue("fix", request);
+    await s.w.tick();
+    expect(sent.config.marketplaceId).toBe(DE);
+    expect(sent.body.patches.map((p: any) => p.path)).toEqual([
+      "/attributes/gpsr_manufacturer_reference",
+    ]);
+    expect(sent.body.patches[0].value[0]).toEqual({
+      marketplace_id: DE,
+      gpsr_manufacturer_email_address: request.value,
+    });
+    expect(s.readbacks[0].slice(1)).toEqual(["u", "sku", {}, DE]);
+    const job = [...s.docs.entries()].find(([p]) =>
+      p.startsWith(compliance.JOBS + "/"),
+    )![1];
+    expect(job.status).toBe("submitted");
+    expect(job.before.raw).toEqual(raw);
+    expect(job.request.body).toEqual(sent.body);
+  });
+  it("never creates an offer when the existing EU SKU cannot be read", async () => {
+    let writes = 0;
+    const s = repairSetup(
+      async () => ({ status: 404, data: {} }),
+      async () => {
+        writes++;
+      },
+    );
+    await s.w.enqueue("fix", request);
+    await s.w.tick();
+    expect(writes).toBe(0);
+    expect(s.readbacks).toHaveLength(0);
+    expect(
+      [...s.docs.values()].some(
+        (d) => d.status === "failed" && d.error?.includes("404"),
+      ),
+    ).toBe(true);
+  });
+  it("shows synchronous Amazon validation failures and does not claim success", async () => {
+    const s = repairSetup(
+      async () =>
+        ok({ summaries: [{ marketplaceId: DE, productType: "PRODUCT" }] }),
+      async () =>
+        ok({
+          status: "INVALID",
+          issues: [
+            {
+              code: "BAD",
+              severity: "ERROR",
+              message: "Contact not registered",
+            },
+          ],
+        }),
+    );
+    await s.w.enqueue("fix", request);
+    await s.w.tick();
+    expect(s.readbacks).toHaveLength(0);
+    expect(
+      [...s.docs.values()].some(
+        (d) =>
+          d.status === "failed" && d.error?.includes("Contact not registered"),
+      ),
+    ).toBe(true);
+  });
+  it("preserves other documents, other languages and other marketplaces when replacing safety information", () => {
+    const other = {
+      marketplace_id: DE,
+      content_type: "user_manual",
+      content_language: "de_DE",
+      source_location: "https://example.com/manual.pdf",
+    };
+    const french = {
+      marketplace_id: DE,
+      content_type: "safety_information",
+      content_language: "fr_FR",
+      source_location: "https://example.com/fr.pdf",
+    };
+    const foreign = {
+      marketplace_id: "FR",
+      content_type: "safety_information",
+      content_language: "de_DE",
+      source_location: "https://example.com/other.pdf",
+    };
+    const old = {
+      marketplace_id: DE,
+      content_type: "safety_information",
+      content_language: "de_DE",
+      source_location: "https://example.com/old.pdf",
+    };
+    const body = compliance.buildPatch(
+      {
+        kind: "safety_document",
+        marketplaceId: DE,
+        language: "de_DE",
+        value: "https://example.com/new.pdf",
+      },
+      { attributes: { compliance_media: [other, french, foreign, old] } },
+    );
+    expect(body.patches[0].value.slice(0, 3)).toEqual([other, french, foreign]);
+    expect(body.patches[0].value).toHaveLength(4);
+    expect(body.patches[1]).toMatchObject({
+      path: "/attributes/gpsr_safety_attestation",
+      value: [{ marketplace_id: DE, value: false }],
+    });
+  });
+  it("requires an explicit safety attestation and rejects unsupported targets and document links", () => {
+    expect(() =>
+      compliance.validateRequest({ ...request, kind: "safety_attestation" }),
+    ).toThrow("Confirm");
+    expect(() =>
+      compliance.validateRequest({
+        ...request,
+        targets: [{ sku: "x", marketplaceId: config.marketplaceId }],
+      }),
+    ).toThrow("EU offers");
+    expect(() =>
+      compliance.validateRequest({
+        ...request,
+        kind: "safety_document",
+        value: "https://drive.google.com/file/x",
+        language: "de_DE",
+      }),
+    ).toThrow("direct document");
+    expect(() =>
+      compliance.validateRequest({
+        ...request,
+        kind: "safety_attestation",
+        noWarningsConfirmed: true,
+      }),
+    ).not.toThrow();
+  });
+});
+
+it("stores unchanged EU checks compactly and invalidates the page baseline after a targeted read", async () => {
+  const mem = database();
+  let at = 1000;
+  const raw = {
+    sku: "sku",
+    summaries: [{ marketplaceId: DE }],
+    issues: [{ code: "100632", severity: "ERROR" }],
+  };
+  const w = createWorker({
+    db: mem.db,
+    getConfig: () => config,
+    getToken: async () => "token",
+    now: () => at,
+    read: async ({ sku }: any) => ok(sku ? raw : { items: [raw] }),
+  });
+  async function run(id: string, mode = "catalogue") {
+    at += 1000;
+    const request = {
+      creator: "u",
+      marketplaceId: DE,
+      mode,
+      skus: mode === "selected" ? ["sku"] : [],
+    };
+    mem.docs.set(`${REQUESTS}/${id}`, request);
+    await w.enqueue(id, request);
+    await w.tick();
+  }
+  await run("first");
+  await run("unchanged");
+  expect(
+    [...mem.docs.values()].filter((d) => d.type === "amazonAudit/response"),
+  ).toHaveLength(1);
+  expect(
+    [...mem.docs.values()].filter((d) => d.type === "amazonAudit/unchanged"),
+  ).toHaveLength(1);
+  expect(
+    [...mem.docs.values()].some(
+      (d) =>
+        d.type === "amazonAudit/marketplaceJob" &&
+        d.payload.marketplaceId === DE,
+    ),
+  ).toBe(true);
+  await run("targeted", "selected");
+  await run("after-targeted");
+  expect(
+    [...mem.docs.values()].filter((d) => d.type === "amazonAudit/response"),
+  ).toHaveLength(3);
+});

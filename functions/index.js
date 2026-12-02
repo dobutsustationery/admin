@@ -1359,6 +1359,7 @@ const amazonAuditWorker =
     db,
     getConfig: getAmazonConfig,
     getToken: fetchAmazonLwaAccessToken,
+    readMarketplaces: ({config, accessToken}) => amazonSpApiGet({endpoint: config.endpoint, path: "/sellers/v1/marketplaceParticipations", accessToken, userAgent: config.userAgent}),
     readPricing: ({config,accessToken,sku})=>amazonSpApiGet({endpoint:config.endpoint,path:`/products/pricing/v0/listings/${encodeURIComponent(sku)}/offers`,query:{MarketplaceId:config.marketplaceId,ItemCondition:"New",CustomerType:"Consumer"},accessToken,userAgent:config.userAgent}),
     read: async ({ config, accessToken, sku, cursor }) =>
       amazonSpApiGet({
@@ -1366,6 +1367,7 @@ const amazonAuditWorker =
         path: `/listings/2021-08-01/items/${encodeURIComponent(config.sellerId)}${sku ? `/${encodeURIComponent(sku)}` : ""}`,
         query: {
           marketplaceIds: config.marketplaceId,
+          issueLocale: "en_GB",
           includedData: AMAZON_DEFAULT_LISTINGS_INCLUDED_DATA.join(","),
           ...(sku
             ? {}
@@ -1417,6 +1419,32 @@ exports.amazonAuditReadback = onSchedule(
   },
   () => amazonAuditWorker.tick(),
 );
+
+// Keep EU enforcement visible even when the UK source offer has not changed.
+exports.amazonEuropeanCatalogueRefresh = onSchedule({schedule: "every 24 hours", timeoutSeconds: 300, memory: "512MiB", maxInstances: 1, concurrency: 1}, async () => {
+  const requestId = `europe-${Math.floor(Date.now() / 86400000)}`;
+  const data = {creator: "amazon-scheduled-audit", marketplaceId: "A1F83G8C2ARO7P", scope: "europe", mode: "catalogue", skus: []};
+  const ref = db.collection("request_amazon_audit").doc(requestId);
+  await db.runTransaction(async (tx) => {if (!(await tx.get(ref)).exists) tx.create(ref, {...data, createdAt: FieldValue.serverTimestamp()});});
+  await amazonAuditWorker.enqueue(requestId, data);
+  await amazonAuditWorker.tick();
+});
+
+const amazonComplianceWorker = require("./shared/amazon-compliance-worker.cjs").createWorker({
+  db, getConfig: getAmazonConfig, getToken: fetchAmazonLwaAccessToken,
+  read: ({config, accessToken, sku}) => getAmazonListingBySku({config, accessToken, sku, includedData: AMAZON_DEFAULT_LISTINGS_INCLUDED_DATA}),
+  write: ({config, accessToken, sku, body}) => amazonSpApiPut({endpoint: config.endpoint, path: `/listings/2021-08-01/items/${encodeURIComponent(config.sellerId)}/${encodeURIComponent(sku)}`, query: {marketplaceIds: config.marketplaceId, issueLocale: "en_GB"}, accessToken, userAgent: config.userAgent, method: "PATCH", body}),
+  enqueueReadback: (...args) => amazonAuditWorker.enqueueSku(...args),
+});
+exports.amazonComplianceRequest = onDocumentCreated({document: "request_amazon_compliance/{requestId}", timeoutSeconds: 300, memory: "512MiB", maxInstances: 1, concurrency: 1, retry: true}, async (event) => {
+  const data = event.data?.data(); if (!data) return;
+  try { require("./shared/amazon-compliance-worker.cjs").validateRequest(data); }
+  catch (error) {await event.data.ref.update({error: error.message}); return;}
+  try {await amazonComplianceWorker.enqueue(event.params.requestId, data);}
+  catch (error) {await event.data.ref.update({error: error.message}); throw error;}
+  await amazonComplianceWorker.tick();
+});
+exports.amazonComplianceReadback = onSchedule({schedule: "every 1 minutes", timeoutSeconds: 300, memory: "512MiB", maxInstances: 1, concurrency: 1}, () => amazonComplianceWorker.tick());
 
 const amazonImagePreparer = require("./shared/amazon-images.cjs").createImagePreparer({
   bucket: require("firebase-admin/storage").getStorage().bucket(process.env.AMAZON_IMAGE_BUCKET || `${process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || "dobutsu-admin"}-amazon-images`),

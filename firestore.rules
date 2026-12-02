@@ -115,11 +115,23 @@ service cloud.firestore {
     match /request_amazon_audit/{action} {
       allow create: if request.auth != null
         && request.resource.data.creator == request.auth.uid
-        && request.resource.data.keys().hasOnly(["creator", "marketplaceId", "mode", "skus", "knownSkus", "createdAt"])
-        && request.resource.data.marketplaceId == "A1F83G8C2ARO7P"
+        && request.resource.data.keys().hasOnly(["creator", "marketplaceId", "scope", "mode", "skus", "knownSkus", "createdAt"])
+        && request.resource.data.marketplaceId in ["A1F83G8C2ARO7P", "A13V1IB3VIYZZH", "A1PA6795UKMFR9", "A1RKKUPIHCS9HS", "APJ6JRA9NG5V4", "A1805IZSGTT6HS", "A2NODRKZP88ZB9", "A1C3SOZRARQ6R3", "AMEN7PMS3EDWL", "A28R8C7NBKEWEA"]
+        && (!('scope' in request.resource.data) || request.resource.data.scope == "europe")
         && request.resource.data.mode in ["catalogue", "selected"]
         && request.resource.data.skus is list
         && request.resource.data.skus.size() <= 100;
+      allow read: if request.auth != null && resource.data.creator == request.auth.uid;
+      allow update, delete: if false;
+    }
+    match /request_amazon_compliance/{action} {
+      allow create: if request.auth != null
+        && request.resource.data.creator == request.auth.uid
+        && request.resource.data.keys().hasOnly(["creator", "sellerId", "targets", "kind", "value", "language", "noWarningsConfirmed", "createdAt"])
+        && request.resource.data.sellerId is string
+        && request.resource.data.targets is list
+        && request.resource.data.targets.size() > 0 && request.resource.data.targets.size() <= 100
+        && request.resource.data.kind in ["manufacturer", "responsible_person", "safety_document", "safety_attestation"];
       allow read: if request.auth != null && resource.data.creator == request.auth.uid;
       allow update, delete: if false;
     }

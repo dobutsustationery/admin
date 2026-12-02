@@ -5,6 +5,8 @@ const { comparable } = require("./amazon-sync-fields.cjs");
 const JOBS = "amazon_audit_jobs";
 const REQUESTS = "request_amazon_audit";
 const UK = "A1F83G8C2ARO7P";
+const marketplaces = require("./amazon-marketplaces.json");
+const supported = new Set(marketplaces.map((m) => m.id));
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const delays = [60_000, 180_000, 600_000, 1_800_000, 3_600_000];
 const array = (v) => (Array.isArray(v) ? v : []);
@@ -85,9 +87,11 @@ function validateRequest(data) {
     !data ||
     typeof data.creator !== "string" ||
     !data.creator ||
-    data.marketplaceId !== UK
+    !supported.has(data.marketplaceId)
   )
-    throw Error("Sign in and select the UK marketplace.");
+    throw Error("Sign in and select a supported European marketplace.");
+  if (data.scope && data.scope !== "europe")
+    throw Error("Choose the European catalogue scope.");
   if (!["catalogue", "selected"].includes(data.mode))
     throw Error("Choose a catalogue or selected-SKU audit.");
   if (
@@ -130,12 +134,41 @@ function jobFact(id, j, status, at, error = "") {
   };
 }
 function addEvent(batch, db, id, type, payload, at) {
+  // Existing open tabs only understand UK catalogue jobs. A distinct EU fact
+  // keeps their older reducer from selecting an EU store as the source scope.
+  const recordedType =
+    type === "amazonAudit/job" && payload.marketplaceId !== UK
+      ? "amazonAudit/marketplaceJob"
+      : type;
   batch.set(db.collection("broadcast").doc(`amazon-audit-${digest(id)}`), {
-    type,
+    type: recordedType,
     payload,
     creator: "amazon-audit-function",
     timestamp: new Date(at),
   });
+  if (type === "amazonAudit/job" && payload.mode === "catalogue") {
+    const phase =
+      payload.status === "waiting"
+        ? payload.pages
+          ? "claimed"
+          : "requested"
+        : payload.status === "complete"
+          ? "completed"
+          : "failed";
+    batch.set(db.collection("sync").doc(`amazon-audit-${digest(id)}`), {
+      eventType: `amazon/sync_${phase}`,
+      requestId: `audit:${payload.id}`,
+      creator: "amazon-audit-function",
+      processor: "amazon-audit-worker",
+      timestamp: new Date(at),
+      createdAtMs: at,
+      payload: {
+        marketplaceId: payload.marketplaceId,
+        count: payload.count,
+        error: payload.error,
+      },
+    });
+  }
 }
 function newJob(config, creator, sku, now) {
   return {
@@ -163,14 +196,27 @@ function createWorker({
   getToken,
   read,
   readPricing,
+  readMarketplaces,
   pause = (ms) => new Promise((r) => setTimeout(r, ms)),
   now = Date.now,
 }) {
-  async function enqueueSku(sourceId, creator, sku, expected = {}) {
-    const config = getConfig();
-    if (!config.sellerId || config.marketplaceId !== UK)
-      throw Error("Amazon audit requires a configured UK seller.");
-    const id = digest(`${sourceId}:${sku}`),
+  async function enqueueSku(
+    sourceId,
+    creator,
+    sku,
+    expected = {},
+    marketplaceId = UK,
+  ) {
+    const config = { ...getConfig(), marketplaceId };
+    if (!config.sellerId || !supported.has(marketplaceId))
+      throw Error(
+        "Amazon audit requires a configured seller and supported marketplace.",
+      );
+    const id = digest(
+        marketplaceId === UK
+          ? `${sourceId}:${sku}`
+          : `${sourceId}:${marketplaceId}:${sku}`,
+      ),
       ref = db.collection(JOBS).doc(id);
     await db.runTransaction(async (tx) => {
       if ((await tx.get(ref)).exists) return;
@@ -193,25 +239,64 @@ function createWorker({
     const config = getConfig();
     if (!config.sellerId || config.marketplaceId !== UK)
       throw Error("Amazon audit requires a configured UK seller.");
+    let markets = [data.marketplaceId];
+    let participationResponse;
+    if (data.scope === "europe") {
+      if (!readMarketplaces)
+        throw Error("Marketplace discovery is unavailable.");
+      const response = await readMarketplaces({
+        config,
+        accessToken: await getToken(config),
+      });
+      if (response.status !== 200 || !Array.isArray(response.data?.payload))
+        throw Error(
+          "Could not discover participating Amazon marketplaces. Refresh again.",
+        );
+      markets = response.data.payload
+        .filter(
+          (p) =>
+            p.participation?.isParticipating &&
+            supported.has(p.marketplace?.id),
+        )
+        .map((p) => p.marketplace.id);
+      if (!markets.length)
+        throw Error("No participating European marketplaces found.");
+      participationResponse = response.data;
+    }
     const requestRef = db.collection(REQUESTS).doc(requestId);
     await db.runTransaction(async (tx) => {
       const request = await tx.get(requestRef);
       if (request.data()?.queuedAt) return;
       const at = now();
-      for (const sku of skus.length ? skus : [""]) {
-        const id = digest(`${requestId}:${sku}`),
-          job = newJob(config, data.creator, sku, at);
-        if (!sku && data.knownSkus) job.knownSkus = data.knownSkus;
-        tx.create(db.collection(JOBS).doc(id), job);
+      if (participationResponse)
         addEvent(
           tx,
           db,
-          `${id}:queued`,
-          "amazonAudit/job",
-          jobFact(id, job, "waiting", at),
+          `${requestId}:marketplaces`,
+          "amazonAudit/marketplaces",
+          { sellerId: config.sellerId, at, raw: participationResponse },
           at,
         );
-      }
+      for (const marketplaceId of markets)
+        for (const sku of skus.length ? skus : [""]) {
+          const id = digest(
+              marketplaceId === UK
+                ? `${requestId}:${sku}`
+                : `${requestId}:${marketplaceId}:${sku}`,
+            ),
+            job = newJob({ ...config, marketplaceId }, data.creator, sku, at);
+          if (!sku && data.knownSkus && marketplaceId === UK)
+            job.knownSkus = data.knownSkus;
+          tx.create(db.collection(JOBS).doc(id), job);
+          addEvent(
+            tx,
+            db,
+            `${id}:queued`,
+            "amazonAudit/job",
+            jobFact(id, job, "waiting", at),
+            at,
+          );
+        }
       tx.update(requestRef, { queuedAt: at, error: "" });
     });
   }
@@ -231,11 +316,8 @@ function createWorker({
       problem = "";
     const pricing = [];
     try {
-      const config = getConfig();
-      if (
-        config.sellerId !== job.sellerId ||
-        config.marketplaceId !== job.marketplaceId
-      )
+      const config = { ...getConfig(), marketplaceId: job.marketplaceId };
+      if (config.sellerId !== job.sellerId || !supported.has(job.marketplaceId))
         throw Error(
           "Configured seller changed. Start a new audit for the correct account.",
         );
@@ -246,7 +328,7 @@ function createWorker({
         sku: job.sku,
         cursor: job.cursor,
       });
-      if (readPricing && response.status === 200) {
+      if (readPricing && job.marketplaceId === UK && response.status === 200) {
         const items = job.sku
           ? [{ ...response.data, sku: job.sku }]
           : array(response.data.items);
@@ -294,6 +376,33 @@ function createWorker({
         sequence: current.sequence + 1,
       };
       const id = `${ref.id}:${current.sequence}`;
+      const cacheRef =
+        !j.sku &&
+        j.marketplaceId !== UK &&
+        response?.status === 200 &&
+        Array.isArray(response.data?.items)
+          ? db
+              .collection("amazon_audit_pages")
+              .doc(digest(`${j.sellerId}:${j.marketplaceId}:${j.page}`))
+          : null;
+      const revisionRef =
+        j.marketplaceId !== UK
+          ? db
+              .collection("amazon_audit_versions")
+              .doc(digest(`${j.sellerId}:${j.marketplaceId}`))
+          : null;
+      const revision = cacheRef
+        ? (await tx.get(revisionRef)).data()?.revision || 0
+        : 0;
+      const cached = cacheRef ? (await tx.get(cacheRef)).data() : null;
+      const fingerprint = cacheRef
+        ? digest(JSON.stringify([revision, response.data.items]))
+        : "";
+      // A targeted read can replace a SKU's materialized raw data between full
+      // audits. Invalidate page fingerprints so an unchanged-page fact can
+      // never refresh that different data as though it matched Amazon.
+      if (revisionRef && j.sku && response)
+        tx.set(revisionRef, { revision: id });
       let status = "waiting";
       for (const result of pricing)
         addEvent(
@@ -309,7 +418,28 @@ function createWorker({
           },
           at,
         );
-      if (response) {
+      if (cacheRef && cached?.fingerprint === fingerprint) {
+        // Preserve a fresh check without appending the same EU catalogue bytes
+        // every day. The referenced full response remains the replay input.
+        addEvent(
+          tx,
+          db,
+          `${id}:unchanged`,
+          "amazonAudit/unchanged",
+          {
+            sellerId: j.sellerId,
+            marketplaceId: j.marketplaceId,
+            responseId: id,
+            sourceResponseId: cached.responseId,
+            fingerprint,
+            at,
+            skus: response.data.items.map((i) => i.sku),
+            requestId: response.requestId || "",
+            url: response.url || "",
+          },
+          at,
+        );
+      } else if (response) {
         const json = JSON.stringify(response.data ?? {});
         if (Buffer.byteLength(json) > 4_000_000) {
           problem =
@@ -345,6 +475,7 @@ function createWorker({
             },
             at,
           );
+          if (cacheRef) tx.set(cacheRef, { fingerprint, responseId: id });
         }
       }
       const retryable =
@@ -402,6 +533,7 @@ function createWorker({
         j.dueAt = at + 1000;
         for (const item of array(response.data?.items)) {
           if (
+            j.marketplaceId !== UK ||
             !item.sku ||
             (!needsReadback(item, 200) &&
               !pricing.some((p) => p.sku === item.sku && p.status !== 200))
@@ -425,7 +557,7 @@ function createWorker({
           );
         }
       }
-      if (!j.sku && response?.status === 200) {
+      if (!j.sku && j.marketplaceId === UK && response?.status === 200) {
         const visible = new Set(array(response.data.items).map((i) => i.sku));
         const extras = new Set();
         for (const item of array(response.data.items))

@@ -1,0 +1,72 @@
+[
+  {
+    "id": "A1F83G8C2ARO7P",
+    "country": "GB",
+    "name": "United Kingdom",
+    "domain": "amazon.co.uk",
+    "language": "en_GB"
+  },
+  {
+    "id": "A13V1IB3VIYZZH",
+    "country": "FR",
+    "name": "France",
+    "domain": "amazon.fr",
+    "language": "fr_FR"
+  },
+  {
+    "id": "A1PA6795UKMFR9",
+    "country": "DE",
+    "name": "Germany",
+    "domain": "amazon.de",
+    "language": "de_DE"
+  },
+  {
+    "id": "A1RKKUPIHCS9HS",
+    "country": "ES",
+    "name": "Spain",
+    "domain": "amazon.es",
+    "language": "es_ES"
+  },
+  {
+    "id": "APJ6JRA9NG5V4",
+    "country": "IT",
+    "name": "Italy",
+    "domain": "amazon.it",
+    "language": "it_IT"
+  },
+  {
+    "id": "A1805IZSGTT6HS",
+    "country": "NL",
+    "name": "Netherlands",
+    "domain": "amazon.nl",
+    "language": "nl_NL"
+  },
+  {
+    "id": "A2NODRKZP88ZB9",
+    "country": "SE",
+    "name": "Sweden",
+    "domain": "amazon.se",
+    "language": "sv_SE"
+  },
+  {
+    "id": "A1C3SOZRARQ6R3",
+    "country": "PL",
+    "name": "Poland",
+    "domain": "amazon.pl",
+    "language": "pl_PL"
+  },
+  {
+    "id": "AMEN7PMS3EDWL",
+    "country": "BE",
+    "name": "Belgium",
+    "domain": "amazon.com.be",
+    "language": "nl_BE"
+  },
+  {
+    "id": "A28R8C7NBKEWEA",
+    "country": "IE",
+    "name": "Ireland",
+    "domain": "amazon.ie",
+    "language": "en_IE"
+  }
+]

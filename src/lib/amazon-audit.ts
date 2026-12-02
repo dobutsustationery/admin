@@ -57,6 +57,8 @@ export interface AuditRow {
   mappingSource: string;
 }
 export interface AmazonAuditState {
+  compliance?: Record<string, any>;
+  marketplaces?: { sellerId: string; at: number; raw: any };
   pricing?: Record<
     string,
     {
@@ -347,6 +349,28 @@ export function reduceAmazonAudit(
     receipts: { ...previous.receipts },
   };
   if (
+    action.type === "amazonAudit/unchanged" &&
+    p.sellerId &&
+    p.marketplaceId
+  ) {
+    for (const sku of p.skus || []) {
+      const old =
+        state.observations[auditScope(p.sellerId, p.marketplaceId, sku)];
+      if (old) observe(state, { ...old, at: p.at, id: p.responseId });
+    }
+  } else if (action.type === "amazonAudit/marketplaces" && p.sellerId && p.at) {
+    if (!previous.marketplaces || p.at >= previous.marketplaces.at)
+      state.marketplaces = p;
+  } else if (action.type === "amazonAudit/compliance" && p.id) {
+    const old = previous.compliance?.[p.id];
+    if (
+      !old ||
+      p.updatedAt > old.updatedAt ||
+      (p.updatedAt === old.updatedAt &&
+        (p.revision || 0) >= (old.revision || 0))
+    )
+      state.compliance = { ...previous.compliance, [p.id]: p };
+  } else if (
     action.type === "amazonAudit/pricing" &&
     p.sellerId &&
     p.marketplaceId &&
@@ -382,15 +406,21 @@ export function reduceAmazonAudit(
     };
   } else if (action.type === "amazonAudit/response") {
     state.receipts[p.responseId] = p;
-  } else if (action.type === "amazonAudit/job") {
+  } else if (
+    ["amazonAudit/job", "amazonAudit/marketplaceJob"].includes(action.type)
+  ) {
     const old = state.runs[p.id];
     if (!old || p.updatedAt >= old.updatedAt)
       state.runs[p.id] = { ...old, ...p };
     // Only full audits select the active seller. Targeted readbacks cannot flip scope.
     if (
       p.mode === "catalogue" &&
+      p.marketplaceId === UK_MARKETPLACE &&
       !Object.values(previous.runs).some(
-        (r) => r.mode === "catalogue" && r.startedAt > p.startedAt,
+        (r) =>
+          r.mode === "catalogue" &&
+          r.marketplaceId === UK_MARKETPLACE &&
+          r.startedAt > p.startedAt,
       )
     ) {
       state.sellerId = p.sellerId;

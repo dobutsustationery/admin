@@ -79,12 +79,15 @@ test("complete a missing tape length and retry with metres without changing inve
   try {
     await page.goto("/amazon-listings");
     const screen = page.getByRole("region", {
-      name: "Amazon sync issues",
+      name: "Amazon sync dashboard",
     });
-    await screen.getByLabel("Search listings").fill(jan);
+    await screen.getByLabel("Search", { exact: true }).fill(jan);
     const missing = screen.locator('details[data-issue="missing_data"]');
     await screen
-      .getByRole("button", { name: "Missing product data (1)", exact: true })
+      .getByRole("button", {
+        name: "Missing product data · UK (1)",
+        exact: true,
+      })
       .click();
     await missing.locator("summary").click();
     await expect(missing.locator(".listing")).toHaveCount(1);
@@ -130,6 +133,9 @@ test("complete a missing tape length and retry with metres without changing inve
       .getByRole("button", { name: "Save Amazon product details" })
       .click();
     await expect(missing).toHaveCount(0);
+    await screen
+      .getByRole("button", { name: "New listings · UK (1)", exact: true })
+      .click();
     const presence = screen.locator('details[data-issue="presence"]');
     await presence.locator("summary").click();
     await presence

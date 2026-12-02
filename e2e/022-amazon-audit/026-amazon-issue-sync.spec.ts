@@ -135,24 +135,24 @@ test("map categories and queue individual or bulk issue-specific Amazon updates"
   try {
     await page.goto("/amazon-listings");
     const screen = page.getByRole("region", {
-      name: "Amazon sync issues",
+      name: "Amazon sync dashboard",
     });
     await expect(screen).toBeVisible();
-    await screen.getByLabel("Search listings").fill(jan);
+    await screen.getByLabel("Search", { exact: true }).fill(jan);
     const filters = screen.getByRole("navigation", {
-      name: "Filter Amazon sync issues",
+      name: "Amazon issue categories",
     });
     await expect(filters).toBeVisible();
     await expect(
       filters.getByRole("button", { name: /^Variant image/ }),
     ).toHaveCount(0);
     await filters
-      .getByRole("button", { name: "Inventory quantity (1)", exact: true })
+      .getByRole("button", { name: "Inventory quantity · UK (1)", exact: true })
       .click();
     await expect(screen.locator("details[data-issue]")).toHaveCount(1);
     await expect(
       filters.getByRole("button", {
-        name: "Inventory quantity (1)",
+        name: "Inventory quantity · UK (1)",
         exact: true,
       }),
     ).toHaveAttribute("aria-pressed", "true");
@@ -192,15 +192,16 @@ test("map categories and queue individual or bulk issue-specific Amazon updates"
     await expect(
       quantity.getByRole("button", { name: "Sync listing", exact: true }),
     ).toBeDisabled();
-    await filters
-      .getByRole("button", { name: "All listings (1)", exact: true })
-      .click();
+    await filters.getByRole("button", { name: /Listings with issues/ }).click();
     await expect(
       screen.locator('details[data-issue="variant_image"] summary'),
     ).toHaveCount(0);
     await expect(
-      screen.locator('details[data-issue="offer_unchecked"] summary'),
-    ).toContainText("1 listing(s)");
+      filters.getByRole("button", {
+        name: "Offer status needs checking · UK (1)",
+        exact: true,
+      }),
+    ).toBeVisible();
     await screen
       .getByRole("link", { name: "Amazon category mappings and exchange rate" })
       .click();
