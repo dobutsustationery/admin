@@ -174,6 +174,35 @@ export function projectAmazonAudit(
       o.sellerId === state.sellerId && o.marketplaceId === state.marketplaceId,
   );
   const bySku = new Map(observations.map((o) => [o.sku, o]));
+  const candidatesByJan = new Map<string, string[]>();
+  for (const observation of observations) {
+    // Match each observation once even if Amazon repeats the identifier.
+    const identifiers = new Set<string>(
+      list(
+        observation.raw?.attributes?.externally_assigned_product_identifier,
+      ).map((value) => text(value.value)),
+    );
+    for (const jan of identifiers) {
+      const candidates = candidatesByJan.get(jan) || [];
+      candidates.push(observation.sku);
+      candidatesByJan.set(jan, candidates);
+    }
+  }
+  const latestChecks = new Map<string, AmazonAuditState["runs"][string]>();
+  for (const run of Object.values(state.runs)) {
+    if (
+      !run.id ||
+      run.marketplaceId !== state.marketplaceId ||
+      run.sellerId !== state.sellerId ||
+      !run.mode?.startsWith("sku:")
+    )
+      continue;
+    const sku = run.mode.slice(4);
+    const previous = latestChecks.get(sku);
+    if (!previous || run.startedAt > previous.startedAt)
+      latestChecks.set(sku, run);
+  }
+
   const claims = new Map<string, string[]>();
   for (const [key] of entries) {
     const sku =
@@ -193,13 +222,7 @@ export function projectAmazonAudit(
       const observation = bySku.get(sku);
       const raw = observation?.raw;
       const sharedJan = (janCount.get(jan) || 0) > 1;
-      const candidates = observations
-        .filter((o) =>
-          list(o.raw?.attributes?.externally_assigned_product_identifier).some(
-            (v) => text(v.value) === jan,
-          ),
-        )
-        .map((o) => o.sku);
+      const candidates = candidatesByJan.get(jan) || [];
       let health: { health: AuditHealth; detail: string } = observation
         ? listingHealth(raw, observation.status)
         : {
@@ -256,15 +279,7 @@ export function projectAmazonAudit(
       const quantity = list(raw?.fulfillmentAvailability).find(
         (a) => a.fulfillmentChannelCode === "DEFAULT",
       )?.quantity;
-      const checkRun = Object.values(state.runs)
-        .filter(
-          (r) =>
-            r.id &&
-            r.marketplaceId === state.marketplaceId &&
-            r.sellerId === state.sellerId &&
-            r.mode === `sku:${sku}`,
-        )
-        .sort((a, b) => b.startedAt - a.startedAt)[0];
+      const checkRun = latestChecks.get(sku);
       const expected = checkRun?.expected;
       if (
         expected &&

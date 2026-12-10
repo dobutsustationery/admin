@@ -54,6 +54,7 @@
     amazonFamilyStatus,
   } from "$lib/amazon-family-view";
   let editingFamily = "";
+  let advancedOpen = false;
   $: creationFamilies = amazonCreationFamilies(
     rows,
     $viewState.listings.handleToListing,
@@ -143,25 +144,27 @@
     initialAmazonAudit) as AmazonAuditState;
   $: audit = {
     ...auditFacts,
-    rows: $initialSyncReady
-      ? projectAmazonAudit(
-          auditFacts,
-          $viewState.inventory,
-          $viewState.listings,
-        )
-      : [],
+    rows:
+      $initialSyncReady && advancedOpen
+        ? projectAmazonAudit(
+            auditFacts,
+            $viewState.inventory,
+            $viewState.listings,
+          )
+        : [],
   };
   $: prep = $viewState.amazonPreparation || initialPreparation;
-  $: rows = $initialSyncReady
-    ? projectPreparation(
-        prep,
-        audit,
-        $viewState.inventory,
-        $viewState.listings,
-        undefined,
-        $viewState.amazonCatalog,
-      )
-    : [];
+  $: rows =
+    $initialSyncReady && advancedOpen
+      ? projectPreparation(
+          prep,
+          audit,
+          $viewState.inventory,
+          $viewState.listings,
+          undefined,
+          $viewState.amazonCatalog,
+        )
+      : [];
   const brandOf = (r: PreparationRow) =>
     String(
       $viewState.inventory.idToItem[r.row.key]?.manufacturer ||
@@ -314,16 +317,17 @@
     (r) => listingStatus(r, now) === "Add offers",
   );
   $: reviewPricing = offerReviewPricing(prep, audit.sellerId, $user?.uid || "");
-  $: pricedOfferRows = $initialSyncReady
-    ? projectPreparation(
-        reviewPricing.prep,
-        audit,
-        $viewState.inventory,
-        $viewState.listings,
-        undefined,
-        $viewState.amazonCatalog,
-      )
-    : [];
+  $: pricedOfferRows =
+    $initialSyncReady && advancedOpen
+      ? projectPreparation(
+          reviewPricing.prep,
+          audit,
+          $viewState.inventory,
+          $viewState.listings,
+          undefined,
+          $viewState.amazonCatalog,
+        )
+      : [];
   $: offerPrep = Object.entries(offerChoices).reduce(
     (state, [itemKey, decision]) =>
       reducePreparation(state, {
@@ -333,7 +337,7 @@
     reviewPricing.prep,
   );
   $: offerRows = (
-    $initialSyncReady
+    $initialSyncReady && advancedOpen
       ? projectPreparation(
           offerPrep,
           audit,
@@ -635,7 +639,7 @@
     </div>
   </header>
   {#if $initialSyncReady}<AmazonSyncDashboard />{/if}
-  <details>
+  <details bind:open={advancedOpen}>
     <summary>Advanced Amazon preparation and diagnostics</summary>
     <div class="status" aria-live="polite">
       <strong

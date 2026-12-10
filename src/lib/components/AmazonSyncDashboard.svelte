@@ -4,6 +4,7 @@
     addDoc,
     doc,
     getDocs,
+    getDoc,
     runTransaction,
     collection,
     onSnapshot,
@@ -100,15 +101,27 @@
       );
       for (const fact of facts.docs) store.dispatch(fact.data() as any);
     }
-    const items = await legacyImageBaselines($viewState);
-    if (!items.length) {
-      return;
-    }
     const ref = doc(
       firestore,
       "broadcast",
       `amazon-image-baseline-v1-${seller}`,
     );
+    const baseline = await getDoc(ref);
+    if (baseline.exists()) {
+      const facts = baseline.data();
+      const baselines = store.getState().amazonAudit?.imageBaselines || {};
+      if (
+        (facts.payload?.items || []).some(
+          (b: any) =>
+            (baselines[JSON.stringify([seller, UK_MARKETPLACE, b.sku])]?.at ||
+              0) < b.at,
+        )
+      )
+        store.dispatch(facts as any);
+      return;
+    }
+    const items = await legacyImageBaselines($viewState);
+    if (!items.length) return;
     const existing = await runTransaction(firestore, async (tx) => {
       const snapshot = await tx.get(ref);
       if (snapshot.exists()) return snapshot.data();
