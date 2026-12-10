@@ -145,3 +145,54 @@ Artifacts: `.blastradius/runs/2026-12-10-view-subscriptions/metadata.json` and
 `report.md`. Both sides had zero replay errors; the complete Redux state had
 zero leaf differences. Inventory, listing labels, cost ledger and history
 were unchanged. Schema version remains 30.
+
+### Follow-up: browser stalls after the audit finished (December 10)
+
+Narrowing subscriptions did not fix whole-state cache writes. A headless Chromium
+trace using the 103 MB production-derived state showed 280–385 ms synchronous
+IndexedDB `put` calls for every persisted audit fact, including on Account. Debug
+history also retained 2,000 immutable state graphs, and the closed Advanced
+section still calculated and rendered legacy Amazon tables.
+
+Snapshot persistence now keeps the existing `current` base and stores changed
+entries in the same IndexedDB object store. The checkpoint and changed entries
+commit atomically. Hydration applies the latest entry patches by revision before
+replaying the tail. Concurrent writes are serialized; stale checkpoints cannot
+rewind the cache. Other tabs' delta changes are reconciled from changed records,
+without cloning the base again. Legacy full snapshots remain readable; deltas
+from an incompatible base are ignored. The cache's database version remains 12
+and the application schema remains 30. No production events or business reducers
+were changed. Queue state is rebuilt by its live listener and is not persisted.
+
+Debug history keeps 2,000 actions but only the latest 50 state snapshots. Advanced
+projections run when Advanced is open. The image-baseline migration checks the
+existing baseline before building drafts and avoids redispatching an already
+applied baseline. Amazon audit projection indexes identifiers and SKU readbacks
+once per projection instead of searching all observations/jobs for each item.
+The old and new projection returned exactly equal rows for all 1,463 inventory
+items in the production-derived snapshot (211 ms versus 6 ms in the local Bun
+comparison).
+
+Browser measurements are a local reproduction, not a trace of the operator's
+Chrome session. The workload hydrates the production-derived state, dispatches
+queue updates plus 30 audit facts on Account, navigates to Amazon Listings, then
+dispatches 20 more audit facts. It records IndexedDB call duration, 25 ms heartbeat
+gaps, heap size, DOM size and a Chrome CPU profile. Before/after artifacts and the
+fixture are local under
+`data-export/production-2026-12-10-ui-performance/`; private production data is
+not committed. Initial measurement: Account's 30 audit-event stalls became zero;
+subsequent changed-entry writes took less than 1 ms each. With the projection
+index, the worst Amazon audit-update heartbeat gap was about 110 ms in the final
+run (previously up to 2.83 seconds). Navigation fell from a 1.56-second gap to
+139 ms. DOM nodes fell from about 29,000 to 2,900. A first base write remains a
+one-time full-state clone; these changes remove repeated full clones.
+
+
+Validation: the full unit suite passed (899 tests, one skipped); after the final
+projection/index changes, 17 focused cache, history-retention and audit cases
+passed. Six browser workflows passed across Amazon preparation, persisted price
+choices, individual/bulk issue sync, missing-data retry, EU compliance and Shopify
+image diffs; the production-sized performance reproduction also passed.
+Type checking reported zero errors/warnings and repository CI formatting and
+reducer-clock checks passed. The legacy preparation browser helper now opens the
+outer Advanced section explicitly before its nested saved-preparation section.

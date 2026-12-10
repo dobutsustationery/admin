@@ -10,14 +10,15 @@ async function openSavedPreparation(page: any) {
   await expect(
     page.getByRole("heading", { name: "Amazon listings", exact: true }),
   ).toBeVisible();
+  const advanced = page.getByText(
+    "Advanced Amazon preparation and diagnostics",
+    { exact: true },
+  );
+  if ((await advanced.locator("..").getAttribute("open")) === null)
+    await advanced.click();
   const section = page
-    .locator("details")
-    .filter({
-      has: page.locator("summary", {
-        hasText: "Pricing and saved preparation choices",
-      }),
-    })
-    .first();
+    .getByText("Pricing and saved preparation choices", { exact: true })
+    .locator("..");
   if ((await section.getAttribute("open")) === null)
     await section.locator("summary").first().click();
   await section

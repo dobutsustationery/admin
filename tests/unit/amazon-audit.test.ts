@@ -79,6 +79,51 @@ function page(
   return state;
 }
 describe("Whole catalogue audit replay", () => {
+  it("indexes matching identifiers once per observation and scopes readback jobs", () => {
+    let state = reduceAmazonAudit(undefined, job());
+    state = page(state, {
+      items: [
+        {
+          ...item,
+          attributes: {
+            externally_assigned_product_identifier: [
+              { value: "123" },
+              { value: "123" },
+            ],
+          },
+        },
+      ],
+    });
+    for (const [id, startedAt, sellerId, expected] of [
+      ["older", 110, "seller", 9],
+      ["latest", 120, "seller", 10],
+      ["tie", 120, "seller", 7],
+      ["other-seller", 130, "different", 7],
+    ] as const)
+      state = reduceAmazonAudit(state, {
+        type: "amazonAudit/job",
+        payload: {
+          id,
+          sellerId,
+          marketplaceId: market,
+          startedAt,
+          updatedAt: startedAt,
+          mode: "sku:blue",
+          status: "waiting",
+          expected: { quantity: expected },
+        },
+      });
+    const rows = projectAmazonAudit(state, inventory, {});
+    expect(rows.find((row) => row.key === "blue")).toMatchObject({
+      skuCandidates: ["blue"],
+      health: "Processing",
+    });
+    expect(rows.find((row) => row.key === "green")?.skuCandidates).toEqual([
+      "blue",
+    ]);
+    expect(rows.find((row) => row.key === "other")?.skuCandidates).toEqual([]);
+  });
+
   it("reassembles response-before-chunk input, scopes sellers and refuses stale observations", () => {
     let s = reduceAmazonAudit(undefined, job());
     s = page(s, { items: [item] }, 100, "seller", true);
