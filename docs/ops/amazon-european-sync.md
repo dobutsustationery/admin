@@ -115,3 +115,33 @@ new dashboard opens. No schema-version change or forced full replay is needed.
 The December 2 live product-type definition for German SELF_STICK_NOTE was also
 checked to verify the actual contact-reference, compliance-media and safety
 attestation field shapes.
+
+## View subscriptions (December 10, 2026)
+
+Listing comparisons subscribe through `selectStore` and memoized selectors in
+`listing-view-selectors.ts`, rather than the whole application store. Svelte's
+normal object-valued derived-store notifications are insufficient: unchanged
+references must be filtered before notifying subscribers.
+
+UK comparisons depend on inventory items, listing maps, UK observations and
+SKU readbacks, preparation facts and catalogue data. EU issues and coverage
+have separate subscriptions. Queue updates, catalogue-page progress, response
+chunks and compliance-job status do not rebuild unrelated product comparisons.
+Shopify comparisons similarly select local listing inputs and the remote
+listing map; catalogue progress is separate. Hedgehoggy selects queue state.
+Amazon reducers preserve unchanged map references to support these selectors.
+
+Validation: 100 pairs of queue-history updates against production-derived data
+caused zero UK, EU or Shopify listing-input invalidations. Quantity changes and
+completed Amazon observations still update the comparisons. Nine subscription
+regression cases, the full unit suite (888 passed, one skipped), four browser
+workflows and type/format checks passed.
+
+Replay comparison used
+`data-export/production-2026-12-10-ui-performance/replay-backup-dec7.json`
+(110,265 production events through December 7), baseline
+`b2b906f24bf0ac4b797eb6fb37cb23ee0d525a1f` and exploratory `working-tree`.
+Artifacts: `.blastradius/runs/2026-12-10-view-subscriptions/metadata.json` and
+`report.md`. Both sides had zero replay errors; the complete Redux state had
+zero leaf differences. Inventory, listing labels, cost ledger and history
+were unchanged. Schema version remains 30.

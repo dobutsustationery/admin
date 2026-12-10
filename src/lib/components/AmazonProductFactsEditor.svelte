@@ -8,6 +8,10 @@
   import { firestore } from "$lib/firebase";
   import { store } from "$lib/store";
   import { user } from "$lib/user-store";
+  import { selectStore } from "$lib/select-store";
+  import { selectAmazonListingInputs } from "$lib/listing-view-selectors";
+  const viewState = selectStore(store, selectAmazonListingInputs);
+
   import { preparationScope } from "$lib/amazon-preparation";
   import { categoryMapping } from "$lib/amazon-defaults";
   import {
@@ -22,19 +26,19 @@
     error = "",
     message = "";
   let values: Record<string, AmazonProductFacts> = {};
-  $: seller = $store.amazonAudit?.sellerId || "";
-  $: listing = $store.listings.handleToListing[handle];
+  $: seller = $viewState.amazonAudit?.sellerId || "";
+  $: listing = $viewState.listings.handleToListing[handle];
   $: type = categoryMapping(
-    $store.amazonPreparation,
+    $viewState.amazonPreparation,
     seller,
     listing?.productCategory || "",
   ).productType;
   $: fields = amazonFactFields(type);
   $: items = (
-    Object.entries($store.inventory.idToItem) as [string, any][]
+    Object.entries($viewState.inventory.idToItem) as [string, any][]
   ).filter(
     ([key, item]: [string, any]) =>
-      ($store.listings.idToHandle[key] || item.handle) === handle,
+      ($viewState.listings.idToHandle[key] || item.handle) === handle,
   );
   function edit() {
     values = Object.fromEntries(
@@ -43,8 +47,9 @@
         amazonProductFacts(
           item,
           listing,
-          $store.amazonPreparation?.decisions?.[preparationScope(seller, key)]
-            ?.productFacts,
+          $viewState.amazonPreparation?.decisions?.[
+            preparationScope(seller, key)
+          ]?.productFacts,
         ),
       ]),
     );

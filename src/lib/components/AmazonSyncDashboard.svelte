@@ -14,9 +14,18 @@
   import { firestore } from "$lib/firebase";
   import { store, initialSyncReady } from "$lib/store";
   import { user } from "$lib/user-store";
+  import { selectStore } from "$lib/select-store";
+  import {
+    selectAmazonListingInputs,
+    selectAmazonSyncRows,
+  } from "$lib/listing-view-selectors";
+  const viewState = selectStore(store, selectAmazonListingInputs);
+  import { selectMarketplaceListingInputs } from "$lib/listing-view-selectors";
+  const marketplaceState = selectStore(store, selectMarketplaceListingInputs);
+  const auditStatus = selectStore(store, (s) => s.amazonAudit);
+
   import { UK_MARKETPLACE } from "$lib/amazon-audit";
   import {
-    projectAmazonSync,
     amazonSyncIssues,
     type AmazonSyncIssue,
   } from "$lib/amazon-sync-plan";
@@ -51,14 +60,14 @@
     listening = "";
   let pendingRequests: any[] = [];
   let stops: (() => void)[] = [];
-  $: seller = $store.amazonAudit?.sellerId || "";
+  $: seller = $viewState.amazonAudit?.sellerId || "";
   let baselineSeller = "";
   $: if (
     $initialSyncReady &&
     $user?.uid &&
     seller &&
     baselineSeller !== seller &&
-    Object.keys($store.amazonAudit?.observations || {}).length
+    Object.keys($viewState.amazonAudit?.observations || {}).length
   ) {
     baselineSeller = seller;
     initializeImages().catch((e) => (error = e.message));
@@ -66,7 +75,7 @@
   async function initializeImages() {
     // An older open tab may have advanced its cache cursor while ignoring the
     // new EU job types. Recover only these facts, without replaying inventory.
-    if (!$store.amazonAudit?.marketplaces) {
+    if (!store.getState().amazonAudit?.marketplaces) {
       const facts = await getDocs(
         query(
           collection(firestore, "broadcast"),
@@ -82,7 +91,7 @@
     }
     // Older tabs may have advanced their cursor past facts they did not yet
     // understand. Recover only the new observation type, never replay inventory.
-    if (!$store.amazonAudit?.pricing) {
+    if (!$viewState.amazonAudit?.pricing) {
       const facts = await getDocs(
         query(
           collection(firestore, "broadcast"),
@@ -91,7 +100,7 @@
       );
       for (const fact of facts.docs) store.dispatch(fact.data() as any);
     }
-    const items = await legacyImageBaselines($store);
+    const items = await legacyImageBaselines($viewState);
     if (!items.length) {
       return;
     }
@@ -120,9 +129,9 @@
     if (existing) store.dispatch(existing as any);
   }
 
-  $: coverage = marketplaceCoverage($store.amazonAudit);
-  $: rawRemote = projectMarketplaceIssues($store);
-  $: rawLocal = projectAmazonSync($store);
+  $: coverage = marketplaceCoverage($auditStatus);
+  $: rawRemote = projectMarketplaceIssues($marketplaceState);
+  $: rawLocal = selectAmazonSyncRows($viewState);
   $: matches = (
     r: { title: string; handle: string; brand?: string },
     extra = "",
@@ -282,7 +291,7 @@
   function jobStatus(job: any) {
     if (job.status !== "submitted") return job.status;
     const observation =
-      $store.amazonAudit?.observations?.[
+      $auditStatus?.observations?.[
         JSON.stringify([seller, job.marketplaceId, job.sku])
       ];
     if (
@@ -323,7 +332,7 @@
     );
   }
   function currentJobs(row: MarketplaceListing) {
-    return (Object.values($store.amazonAudit?.compliance || {}) as any[])
+    return (Object.values($auditStatus?.compliance || {}) as any[])
       .filter(
         (j) =>
           j.sellerId === seller &&

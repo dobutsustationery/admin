@@ -12,13 +12,19 @@
   import { firestore } from "$lib/firebase";
   import { store } from "$lib/store";
   import { user } from "$lib/user-store";
+  import { selectStore } from "$lib/select-store";
+  import {
+    selectAmazonListingInputs,
+    selectAmazonSyncRows,
+  } from "$lib/listing-view-selectors";
+  const viewState = selectStore(store, selectAmazonListingInputs);
+
   import ImageThumbnail from "$lib/components/ImageThumbnail.svelte";
   import AmazonOfferPreparation from "./AmazonOfferPreparation.svelte";
   import { findAmazonOfferMatches } from "$lib/amazon-offer-requests";
   import { amazonSyncBrands, type AmazonSyncBrand } from "$lib/amazon-defaults";
   import AmazonProductFactsEditor from "$lib/components/AmazonProductFactsEditor.svelte";
   import {
-    projectAmazonSync,
     amazonSyncIssues,
     batchAmazonSync,
     isOfferPreparationIssue,
@@ -45,15 +51,15 @@
   let preparingIssue: AmazonSyncIssue | null = null;
   let matchRequestIds: string[] = [];
   $: matchError = matchRequestIds.includes(
-    $store.amazonCatalog?.lastFailedRequestId,
+    $viewState.amazonCatalog?.lastFailedRequestId,
   )
-    ? $store.amazonCatalog.lastProbeError
+    ? $viewState.amazonCatalog.lastProbeError
     : "";
   const pendingKey = (handle: string, issue: AmazonSyncIssue) =>
     `${seller}:${issue}:${handle}`;
   $: if (Object.keys(submitted).length) {
     const seen = new Set(
-      Object.values($store.amazonPreparation?.jobs || {}).map(
+      Object.values($viewState.amazonPreparation?.jobs || {}).map(
         (j: any) => j.publishRequestId,
       ),
     );
@@ -71,7 +77,7 @@
     stopErrors();
     stops.forEach((stop) => stop());
   });
-  $: seller = $store.amazonAudit?.sellerId || "";
+  $: seller = $viewState.amazonAudit?.sellerId || "";
   $: if ($user?.uid && listener !== $user.uid) {
     stopErrors();
     listener = $user.uid;
@@ -94,7 +100,7 @@
       (e) => (error = e.message),
     );
   }
-  $: allRows = projectAmazonSync($store);
+  $: allRows = selectAmazonSyncRows($viewState);
   $: rows = allRows
     .filter((r) => brandFilter === "All" || r.brand === brandFilter)
     .filter((r) =>
@@ -102,7 +108,7 @@
         .toLowerCase()
         .includes(search.toLowerCase()),
     );
-  $: rate = amazonExchangeRate($store.amazonPreparation, seller);
+  $: rate = amazonExchangeRate($viewState.amazonPreparation, seller);
   $: groups = issueEntries
     .map(([issue, label]) => ({
       issue,
@@ -151,13 +157,15 @@
         ? selected.flatMap((r) =>
             r.details.filter((d) => d.issue === issueFilter).map((d) => d.key),
           )
-        : Object.entries($store.listings.idToHandle as Record<string, string>)
+        : Object.entries(
+            $viewState.listings.idToHandle as Record<string, string>,
+          )
             .filter(([, handle]) => handles.has(handle))
             .map(([key]) => key);
       const result = await findAmazonOfferMatches(
         firestore,
         $user.uid,
-        keys.map((k) => $store.inventory.idToItem[k]?.janCode || ""),
+        keys.map((k) => $viewState.inventory.idToItem[k]?.janCode || ""),
       );
       matchRequestIds = [...matchRequestIds, ...result.requestIds];
       message = `Searching ${result.count} barcodes on the server. Results appear under One matched Amazon listing, Multiple possible listings, or New listing required.`;
@@ -184,7 +192,7 @@
       ...new Set(
         row.details
           .filter((d) => d.issue === "missing_data")
-          .map((d) => $store.inventory.idToItem[d.key]?.janCode || d.key),
+          .map((d) => $viewState.inventory.idToItem[d.key]?.janCode || d.key),
       ),
     ].join(", ");
   }
@@ -212,7 +220,7 @@
       // Recompute immediately so stock, prices and mappings are current at enqueue.
       const handles = new Set(selected.map((r) => r.handle));
       const batches = batchAmazonSync(
-        projectAmazonSync($store).filter((r) => handles.has(r.handle)),
+        selectAmazonSyncRows($viewState).filter((r) => handles.has(r.handle)),
         issue,
       );
       if (!batches.length)

@@ -1,6 +1,8 @@
 <script lang="ts">
   import { activeBanners } from "$lib/banner-store";
   import { store } from "$lib/store";
+  import { selectStore } from "$lib/select-store";
+  const queueStatus = selectStore(store, (s) => s.syncQueue);
   import SyncQueueStatusBar from "$lib/components/SyncQueueStatusBar.svelte";
 
   import { onDestroy } from "svelte";
@@ -42,7 +44,7 @@
 
   // The hedgehog progress is global, so we always show it inside the sticky container
   // if it wants to be visible.
-  $: syncQueue = $store.syncQueue;
+  $: syncQueue = $queueStatus;
 </script>
 
 <div

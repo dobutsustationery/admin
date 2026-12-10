@@ -142,12 +142,19 @@ export function listingHealth(
   };
 }
 
-function observe(state: AmazonAuditState, o: AuditObservation) {
+function observe(
+  state: AmazonAuditState,
+  o: AuditObservation,
+  previous: AmazonAuditState,
+) {
   if (!o.sellerId || !o.marketplaceId || !o.sku) return;
   const key = auditScope(o.sellerId, o.marketplaceId, o.sku);
   const old = state.observations[key];
-  if (!old || o.at > old.at || (o.at === old.at && o.id > old.id))
+  if (!old || o.at > old.at || (o.at === old.at && o.id > old.id)) {
+    if (state.observations === previous.observations)
+      state.observations = { ...state.observations };
     state.observations[key] = o;
+  }
 }
 
 export function projectAmazonAudit(
@@ -339,15 +346,7 @@ export function reduceAmazonAudit(
     ].includes(action.type)
   )
     return previous;
-  const state: AmazonAuditState = {
-    ...previous,
-    observations: { ...previous.observations },
-    submissions: { ...previous.submissions },
-    mappings: { ...previous.mappings },
-    runs: { ...previous.runs },
-    chunks: { ...previous.chunks },
-    receipts: { ...previous.receipts },
-  };
+  const state: AmazonAuditState = { ...previous };
   if (
     action.type === "amazonAudit/unchanged" &&
     p.sellerId &&
@@ -356,7 +355,7 @@ export function reduceAmazonAudit(
     for (const sku of p.skus || []) {
       const old =
         state.observations[auditScope(p.sellerId, p.marketplaceId, sku)];
-      if (old) observe(state, { ...old, at: p.at, id: p.responseId });
+      if (old) observe(state, { ...old, at: p.at, id: p.responseId }, previous);
     }
   } else if (action.type === "amazonAudit/marketplaces" && p.sellerId && p.at) {
     if (!previous.marketplaces || p.at >= previous.marketplaces.at)
@@ -396,22 +395,23 @@ export function reduceAmazonAudit(
   } else if (action.type === "amazonAudit/map") {
     if (p.sellerId && p.marketplaceId && p.itemKey) {
       const key = auditScope(p.sellerId, p.marketplaceId, p.itemKey);
+      state.mappings = { ...state.mappings };
       if (text(p.sku)) state.mappings[key] = text(p.sku);
       else delete state.mappings[key];
     }
   } else if (action.type === "amazonAudit/chunk") {
-    state.chunks[p.responseId] = {
-      ...state.chunks[p.responseId],
-      [p.index]: p.json,
+    state.chunks = {
+      ...state.chunks,
+      [p.responseId]: { ...state.chunks[p.responseId], [p.index]: p.json },
     };
   } else if (action.type === "amazonAudit/response") {
-    state.receipts[p.responseId] = p;
+    state.receipts = { ...state.receipts, [p.responseId]: p };
   } else if (
     ["amazonAudit/job", "amazonAudit/marketplaceJob"].includes(action.type)
   ) {
     const old = state.runs[p.id];
     if (!old || p.updatedAt >= old.updatedAt)
-      state.runs[p.id] = { ...old, ...p };
+      state.runs = { ...state.runs, [p.id]: { ...old, ...p } };
     // Only full audits select the active seller. Targeted readbacks cannot flip scope.
     if (
       p.mode === "catalogue" &&
@@ -429,22 +429,29 @@ export function reduceAmazonAudit(
   } else {
     for (const r of (p.responses || []) as AmazonRawApiResponseRecord[]) {
       if (r.kind === "seller_listing_get_by_sku")
-        observe(state, {
-          sellerId: r.sellerId,
-          marketplaceId: r.marketplaceId,
-          sku: r.key,
-          at: r.fetchedAtMs,
-          raw: r.raw,
-          status: r.status,
-          id: r.id,
-        });
+        observe(
+          state,
+          {
+            sellerId: r.sellerId,
+            marketplaceId: r.marketplaceId,
+            sku: r.key,
+            at: r.fetchedAtMs,
+            raw: r.raw,
+            status: r.status,
+            id: r.id,
+          },
+          previous,
+        );
       if (r.kind === "seller_listing_put") {
         const key = auditScope(r.sellerId, r.marketplaceId, r.key);
         if (
           !state.submissions[key] ||
           r.fetchedAtMs > state.submissions[key].at
         )
-          state.submissions[key] = { at: r.fetchedAtMs, raw: r.raw };
+          state.submissions = {
+            ...state.submissions,
+            [key]: { at: r.fetchedAtMs, raw: r.raw },
+          };
       }
     }
   }
@@ -467,15 +474,21 @@ export function reduceAmazonAudit(
         ? [{ ...raw, sku: receipt.sku }]
         : list(raw.items);
       for (const item of items)
-        observe(state, {
-          sellerId: receipt.sellerId,
-          marketplaceId: receipt.marketplaceId,
-          sku: item.sku,
-          at: receipt.at,
-          raw: item,
-          status: receipt.status,
-          id,
-        });
+        observe(
+          state,
+          {
+            sellerId: receipt.sellerId,
+            marketplaceId: receipt.marketplaceId,
+            sku: item.sku,
+            at: receipt.at,
+            raw: item,
+            status: receipt.status,
+            id,
+          },
+          previous,
+        );
+      state.chunks = { ...state.chunks };
+      state.receipts = { ...state.receipts };
       delete state.chunks[id];
       delete state.receipts[id];
     } catch {
