@@ -168,6 +168,10 @@
         </div>
         <div class="section">
           <h2>State (After)</h2>
+          {#if selectedEntry.state === undefined}<p>
+              State snapshots are retained for the latest 50 entries. This
+              action remains in the history.
+            </p>{/if}
           <div class="tree-wrapper">
             <JsonTree
               value={selectedEntry.state}

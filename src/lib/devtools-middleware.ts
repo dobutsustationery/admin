@@ -9,6 +9,7 @@ export interface LogEntry {
 }
 
 const MAX_HISTORY = 2000; // Increased significantly for better history retention
+const MAX_STATE_HISTORY = 50;
 
 function createDevToolsStore() {
   const { subscribe, update } = writable<LogEntry[]>([]);
@@ -18,6 +19,13 @@ function createDevToolsStore() {
     add: (entry: LogEntry) =>
       update((log) => {
         const newLog = [entry, ...log];
+        // Keep the action history, but release older immutable state graphs.
+        // Retaining thousands of full states pins old audit maps in memory.
+        if (newLog[MAX_STATE_HISTORY]?.state)
+          newLog[MAX_STATE_HISTORY] = {
+            ...newLog[MAX_STATE_HISTORY],
+            state: undefined,
+          };
         if (newLog.length > MAX_HISTORY) {
           return newLog.slice(0, MAX_HISTORY);
         }
