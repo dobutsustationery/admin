@@ -1,3 +1,13 @@
+import {
+  snapshotState,
+  snapshotChanges,
+  applySnapshotChanges,
+  snapshotPath,
+  enclosingSnapshotChanges,
+  type SnapshotPatch,
+} from "./snapshot-delta";
+import { toTimestampMs } from "./timestamped-action";
+
 const DB_NAME = "dobutsu_actions_db";
 const DB_VERSION = 12; // Force-clear snapshots poisoned by older local builds.
 const ACTIONS_STORE = "actions";
@@ -10,6 +20,16 @@ export interface ActionWithId {
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null;
+let savedState: any;
+let baseActionId = "";
+let savedRevision = 0;
+let snapshotWrites: Promise<void> = Promise.resolve();
+const DELTA_METADATA = "delta-metadata-v1";
+const DELTA_PREFIX = "delta-v1:";
+const cursorTime = (timestamp: any) => {
+  const nanos = timestamp?.nanoseconds ?? timestamp?._nanoseconds ?? 0;
+  return (toTimestampMs(timestamp) || 0) + (nanos % 1_000_000) / 1_000_000;
+};
 
 function openDB(): Promise<IDBDatabase> {
   if (dbPromise) return dbPromise;
@@ -137,18 +157,98 @@ export function getLatestTimestamp(actions: ActionWithId[]): any | null {
 }
 
 export async function saveSnapshot(state: any, lastAction: any): Promise<void> {
-  try {
+  const write = async () => {
     const db = await openDB();
-    return new Promise((resolve, reject) => {
+    return new Promise<void>((resolve, reject) => {
       const tx = db.transaction(SNAPSHOT_STORE, "readwrite");
       const store = tx.objectStore(SNAPSHOT_STORE);
-      store.put({ key: "current", state, lastAction });
-      tx.oncomplete = () => resolve();
+      const next = snapshotState(state);
+      let committed = false;
+      let nextBaseId = baseActionId;
+      let nextRevision = savedRevision;
+      const metadata = store.get(DELTA_METADATA);
+      metadata.onsuccess = () => {
+        const old = metadata.result;
+        const incomingAt = cursorTime(lastAction?.timestamp);
+        const oldAt = cursorTime(old?.lastAction?.timestamp);
+        if (
+          oldAt > incomingAt ||
+          (oldAt === incomingAt && old?.lastAction?.id > lastAction?.id)
+        )
+          return;
+        const fresh = !savedState || (old && old.baseActionId !== baseActionId);
+        const revision = (old?.revision || 0) + 1;
+        nextRevision = revision;
+        const patches = fresh ? [] : snapshotChanges(savedState, next);
+        const persist = (changed: SnapshotPatch[] = patches) => {
+          try {
+            if (fresh) {
+              nextBaseId = lastAction?.id || "";
+              store.put({ key: "current", state: next, lastAction });
+            } else {
+              for (const patch of changed)
+                store.put({
+                  key: DELTA_PREFIX + JSON.stringify(patch.path),
+                  ...patch,
+                  revision,
+                });
+            }
+            store.put({
+              key: DELTA_METADATA,
+              baseActionId: nextBaseId,
+              revision,
+              lastAction,
+            });
+            committed = true;
+          } catch (error) {
+            reject(error);
+            tx.abort();
+          }
+        };
+        if (fresh) {
+          const keys = store.getAllKeys();
+          keys.onsuccess = () => {
+            for (const key of keys.result)
+              if (typeof key === "string" && key.startsWith(DELTA_PREFIX))
+                store.delete(key);
+            persist();
+          };
+        } else if (old && old.revision !== savedRevision) {
+          // Reconcile only entries written by another tab, never reread/clone
+          // the full base just because both tabs receive the same broadcast.
+          const deltas = store.getAll(
+            IDBKeyRange.bound(DELTA_PREFIX, DELTA_PREFIX + "\uffff"),
+          );
+          deltas.onsuccess = () =>
+            persist(
+              enclosingSnapshotChanges([
+                ...patches,
+                ...deltas.result
+                  .filter(
+                    (record: any) =>
+                      record.path && record.revision > savedRevision,
+                  )
+                  .map((record: any) => snapshotPath(next, record.path)),
+              ]),
+            );
+        } else persist();
+      };
+      tx.oncomplete = () => {
+        if (committed) {
+          savedState = next;
+          baseActionId = nextBaseId;
+          savedRevision = nextRevision;
+        }
+        resolve();
+      };
       tx.onerror = () => reject(tx.error);
+      tx.onabort = () =>
+        reject(tx.error || new Error("Snapshot transaction aborted"));
     });
-  } catch (e) {
-    console.warn("Failed to save snapshot to IDB", e);
-  }
+  };
+  const pending = snapshotWrites.catch(() => {}).then(write);
+  snapshotWrites = pending;
+  return pending;
 }
 
 export async function loadSnapshot(): Promise<
@@ -159,9 +259,37 @@ export async function loadSnapshot(): Promise<
     return new Promise((resolve, reject) => {
       const tx = db.transaction(SNAPSHOT_STORE, "readonly");
       const store = tx.objectStore(SNAPSHOT_STORE);
-      const req = store.get("current");
+      const req = store.getAll();
       req.onsuccess = () => {
-        resolve(req.result);
+        const base = req.result.find((r: any) => r.key === "current");
+        if (!base?.state) {
+          savedState = undefined;
+          resolve(undefined);
+          return;
+        }
+        const metadata = req.result.find((r: any) => r.key === DELTA_METADATA);
+        // Older tabs can still write full snapshots. Deltas from another base
+        // must never be applied to those snapshots.
+        const valid =
+          metadata && metadata.baseActionId === (base.lastAction?.id || "");
+        if (valid)
+          applySnapshotChanges(
+            base.state,
+            req.result
+              .filter(
+                (r: any) =>
+                  typeof r.key === "string" && r.key.startsWith(DELTA_PREFIX),
+              )
+              .sort((a: any, b: any) => a.revision - b.revision),
+          );
+        savedState = snapshotState(base.state);
+        baseActionId = base.lastAction?.id || "";
+        savedRevision = valid ? metadata.revision : 0;
+        resolve({
+          ...base,
+          state: savedState,
+          lastAction: valid ? metadata.lastAction : base.lastAction,
+        });
       };
       req.onerror = () => reject(req.error);
     });
@@ -182,7 +310,12 @@ export async function clearActionCache(): Promise<void> {
       const snapshotStore = tx.objectStore(SNAPSHOT_STORE);
       snapshotStore.clear();
 
-      tx.oncomplete = () => resolve();
+      tx.oncomplete = () => {
+        savedState = undefined;
+        baseActionId = "";
+        savedRevision = 0;
+        resolve();
+      };
       tx.onerror = () => reject(tx.error);
     });
   } catch (e) {
