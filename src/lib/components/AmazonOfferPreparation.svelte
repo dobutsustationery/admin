@@ -8,6 +8,10 @@
   import { firestore } from "$lib/firebase";
   import { store } from "$lib/store";
   import { user } from "$lib/user-store";
+  import { selectStore } from "$lib/select-store";
+  import { selectAmazonListingInputs } from "$lib/listing-view-selectors";
+  const viewState = selectStore(store, selectAmazonListingInputs);
+
   import { projectAmazonOfferRows } from "$lib/amazon-sync-plan";
   import { findAmazonOfferMatches } from "$lib/amazon-offer-requests";
   import ImageThumbnail from "./ImageThumbnail.svelte";
@@ -18,13 +22,15 @@
     { asin: string; asinVerified: boolean; priceGBP: string; sku: string }
   > = {};
   let lookupIds: string[] = [];
-  $: lookupError = lookupIds.includes($store.amazonCatalog?.lastFailedRequestId)
-    ? $store.amazonCatalog.lastProbeError
+  $: lookupError = lookupIds.includes(
+    $viewState.amazonCatalog?.lastFailedRequestId,
+  )
+    ? $viewState.amazonCatalog.lastProbeError
     : "";
   let busy = false,
     error = "",
     message = "";
-  $: rows = projectAmazonOfferRows($store).filter(
+  $: rows = projectAmazonOfferRows($viewState).filter(
     (r) =>
       handles.includes(r.row.family) &&
       (itemKeys === undefined || itemKeys.includes(r.row.key)),
@@ -74,7 +80,7 @@
     error = "";
     message = "";
     try {
-      const sellerId = $store.amazonAudit.sellerId;
+      const sellerId = $viewState.amazonAudit.sellerId;
       const writes: { ref: ReturnType<typeof doc>; data: any }[] = [];
       const batch = {
         set: (ref: ReturnType<typeof doc>, data: any) =>
@@ -169,8 +175,8 @@
         <div class="photos">
           <div>
             <strong>Our product</strong><ImageThumbnail
-              src={$store.inventory.idToItem[r.row.key]?.image ||
-                $store.listings.handleToListing[r.row.family]?.images?.[0]
+              src={$viewState.inventory.idToItem[r.row.key]?.image ||
+                $viewState.listings.handleToListing[r.row.family]?.images?.[0]
                   ?.url ||
                 ""}
               width="140px"

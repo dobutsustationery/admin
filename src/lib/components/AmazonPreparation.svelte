@@ -11,6 +11,10 @@
   import { firestore } from "$lib/firebase";
   import { store } from "$lib/store";
   import { user } from "$lib/user-store";
+  import { selectStore } from "$lib/select-store";
+  import { selectAmazonListingInputs } from "$lib/listing-view-selectors";
+  const viewState = selectStore(store, selectAmazonListingInputs);
+
   import { UK_MARKETPLACE, type AmazonAuditState } from "$lib/amazon-audit";
   import {
     initialPreparation,
@@ -47,9 +51,9 @@
     unsubscribeJournal();
     unsubscribers.forEach((u) => u());
   });
-  $: prep = ($store.amazonPreparation ||
+  $: prep = ($viewState.amazonPreparation ||
     initialPreparation) as PreparationState;
-  $: seller = $store.amazonAudit?.sellerId || "";
+  $: seller = $viewState.amazonAudit?.sellerId || "";
   $: owner = $user?.uid || "";
   $: scope = preparationDraftScope(seller, owner);
   $: if (browser && seller && owner && scope !== journalKey) {
@@ -140,8 +144,8 @@
   $: previewRows = projectPreparation(
     effective,
     audit,
-    $store.inventory,
-    $store.listings,
+    $viewState.inventory,
+    $viewState.listings,
     owner,
   );
   $: inStock = previewRows.filter((r) => r.row.onHand > 0);
@@ -159,7 +163,7 @@
     ),
   ).sort((a, b) => b[1] - a[1]);
   $: typeResponses = Object.values(
-    $store.amazonCatalog?.rawResponsesById || {},
+    $viewState.amazonCatalog?.rawResponsesById || {},
   ) as any[];
   function productTypes(
     r: PreparationRow,
@@ -378,7 +382,7 @@
     </div>
     <button
       class="primary"
-      disabled={!seller || !journal || !$store.inventory.initialized}
+      disabled={!seller || !journal || !$viewState.inventory.initialized}
       on:click={() => view({ active: !active })}
       >{active
         ? "Hide preparation"

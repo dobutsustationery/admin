@@ -14,6 +14,11 @@
   import { firestore } from "$lib/firebase";
   import { store } from "$lib/store";
   import { user } from "$lib/user-store";
+  import { selectStore } from "$lib/select-store";
+  import { selectAmazonListingInputs } from "$lib/listing-view-selectors";
+  const viewState = selectStore(store, selectAmazonListingInputs);
+  const queueEvents = selectStore(store, (s) => s.syncQueue.eventsById);
+
   import ImageThumbnail from "./ImageThumbnail.svelte";
   import {
     buildAmazonVariationFamily,
@@ -53,11 +58,11 @@
     confirmationKey = "";
   let stops: (() => void)[] = [];
   onDestroy(() => stops.forEach((stop) => stop()));
-  $: seller = $store.amazonAudit?.sellerId || "";
+  $: seller = $viewState.amazonAudit?.sellerId || "";
   $: owner = $user?.uid || "";
   $: scope = `amazon-variation-family:${firestore.app.options.projectId}:${seller}:${owner}`;
   $: families = (
-    Object.entries($store.listings.handleToListing) as [string, any][]
+    Object.entries($viewState.listings.handleToListing) as [string, any][]
   ).filter(
     ([h, l]: [string, any]) =>
       /^amifa\b/i.test(l.title || "") &&
@@ -92,7 +97,7 @@
       );
       choices =
         saved?.choices ||
-        familyDecision($store.amazonPreparation, seller, handle);
+        familyDecision($viewState.amazonPreparation, seller, handle);
       children =
         saved?.children ||
         Object.fromEntries(
@@ -105,7 +110,7 @@
                 priceGBP: r.price > 0 ? r.price.toFixed(2) : "",
                 variationValue:
                   r.decision.variationValue ||
-                  $store.listings.handleToListing[handle]
+                  $viewState.listings.handleToListing[handle]
                     ?.variantOptionsByItemId?.[r.row.key] ||
                   r.row.subtype ||
                   "",
@@ -162,11 +167,11 @@
   $: plan = buildAmazonVariationFamily({
     handle,
     rows: familyRows,
-    inventory: $store.inventory,
-    listings: $store.listings,
+    inventory: $viewState.inventory,
+    listings: $viewState.listings,
     decision: choices,
   });
-  $: jobs = Object.values($store.amazonPreparation.jobs).filter(
+  $: jobs = Object.values($viewState.amazonPreparation.jobs).filter(
     (j: any) => j.sellerId === seller && j.entry?.family?.handle === handle,
   ) as any[];
   $: parent = jobs
@@ -201,7 +206,7 @@
     confirmed = false;
   }
   function observation(entry: any) {
-    return $store.amazonAudit.observations[
+    return $viewState.amazonAudit.observations[
       auditScope(seller, UK_MARKETPLACE, entry.sku)
     ];
   }
@@ -352,11 +357,13 @@
     }
   }
   $: typeLookupResult = amazonProductTypeLookup({
-    responses: $store.amazonCatalog?.rawResponsesById || {},
-    events: { ...$store.syncQueue?.eventsById, ...typeEvents },
+    responses: $viewState.amazonCatalog?.rawResponsesById || {},
+    events: { ...$queueEvents, ...typeEvents },
     seller,
     title:
-      typeLookup?.title || $store.listings.handleToListing[handle]?.title || "",
+      typeLookup?.title ||
+      $viewState.listings.handleToListing[handle]?.title ||
+      "",
     requestId: typeLookup?.id,
   });
   $: productTypeSuggestions = typeLookupResult.types;
@@ -386,7 +393,7 @@
           source: "amazon-variation-family",
           handle,
           itemKey: familyRows[0].row.key,
-          itemName: $store.listings.handleToListing[handle].title,
+          itemName: $viewState.listings.handleToListing[handle].title,
           keywords: [],
           requirements: "LISTING",
           requirementsEnforced: "ENFORCED",
@@ -400,7 +407,7 @@
       );
       typeLookup = {
         id: ref.id,
-        title: $store.listings.handleToListing[handle].title,
+        title: $viewState.listings.handleToListing[handle].title,
       };
       save();
     } catch (e: any) {
@@ -536,7 +543,7 @@
                 ></td
               ><td
                 ><ImageThumbnail
-                  src={$store.inventory.idToItem[r.row.key]?.image || ""}
+                  src={$viewState.inventory.idToItem[r.row.key]?.image || ""}
                   alt={r.row.subtype}
                   width="64px"
                   height="64px"
@@ -582,7 +589,7 @@
                     editChild(r.row.key, "priceGBP", e.currentTarget.value)}
                 /><small
                   >Local: €{Number(
-                    $store.inventory.idToItem[r.row.key]?.price || 0,
+                    $viewState.inventory.idToItem[r.row.key]?.price || 0,
                   ).toFixed(2)}</small
                 ></td
               ><td>{r.row.onHand}</td>

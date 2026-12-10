@@ -17,6 +17,10 @@
   import ShopifyListingIssueDetail from "$lib/components/ShopifyListingIssueDetail.svelte";
   import type { ShopifyCatalogListing } from "$lib/shopify-catalog-slice";
   import { store } from "$lib/store";
+  import { selectStore } from "$lib/select-store";
+  import { selectShopifyListingInputs } from "$lib/listing-view-selectors";
+  const listingInputs = selectStore(store, selectShopifyListingInputs);
+  const catalogStatus = selectStore(store, (s) => s.shopifyCatalog);
   import {
     SHOPIFY_CATALOG_SYNC_REQUEST_COLLECTION,
     SHOPIFY_REQUEST_COLLECTION,
@@ -700,8 +704,8 @@
     }
   }
 
-  $: currentState = $store;
-  $: catalogState = currentState.shopifyCatalog || {};
+  $: currentState = $listingInputs;
+  $: catalogState = $catalogStatus || {};
   $: adminHandles = getAdminHandles(currentState);
   $: remoteHandles = getRemoteHandles(currentState);
   $: rows = buildRows(currentState, adminHandles, remoteHandles);

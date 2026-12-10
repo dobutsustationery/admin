@@ -19,6 +19,15 @@
   import { firestore } from "$lib/firebase";
   import { store, initialSyncReady } from "$lib/store";
   import { user } from "$lib/user-store";
+  import { selectStore } from "$lib/select-store";
+  import { selectAmazonListingInputs } from "$lib/listing-view-selectors";
+  const viewState = selectStore(store, selectAmazonListingInputs);
+  const auditRuns = selectStore(
+    store,
+    (s) => s.amazonAudit.runs as AmazonAuditState["runs"],
+  );
+  const listingPhotos = selectStore(store, (s) => s.photos);
+
   import {
     UK_MARKETPLACE,
     initialAmazonAudit,
@@ -47,7 +56,7 @@
   let editingFamily = "";
   $: creationFamilies = amazonCreationFamilies(
     rows,
-    $store.listings.handleToListing,
+    $viewState.listings.handleToListing,
   );
   $: familyStatuses = new Map(
     [...creationFamilies].map(([handle, members]) => [
@@ -102,7 +111,7 @@
     (s) => s.sellerId === audit.sellerId && s.marketplaceId === UK_MARKETPLACE,
   );
   $: inventoryJans = scanInventoryJans(
-    $store.inventory.idToItem || {},
+    $viewState.inventory.idToItem || {},
     includeZeroStock,
   );
   function startScan() {
@@ -130,29 +139,33 @@
     const timer = setInterval(() => (now = Date.now()), 10000);
     return () => clearInterval(timer);
   });
-  $: auditFacts = ($store.amazonAudit ||
+  $: auditFacts = ($viewState.amazonAudit ||
     initialAmazonAudit) as AmazonAuditState;
   $: audit = {
     ...auditFacts,
     rows: $initialSyncReady
-      ? projectAmazonAudit(auditFacts, $store.inventory, $store.listings)
+      ? projectAmazonAudit(
+          auditFacts,
+          $viewState.inventory,
+          $viewState.listings,
+        )
       : [],
   };
-  $: prep = $store.amazonPreparation || initialPreparation;
+  $: prep = $viewState.amazonPreparation || initialPreparation;
   $: rows = $initialSyncReady
     ? projectPreparation(
         prep,
         audit,
-        $store.inventory,
-        $store.listings,
+        $viewState.inventory,
+        $viewState.listings,
         undefined,
-        $store.amazonCatalog,
+        $viewState.amazonCatalog,
       )
     : [];
   const brandOf = (r: PreparationRow) =>
     String(
-      $store.inventory.idToItem[r.row.key]?.manufacturer ||
-        $store.inventory.idToItem[r.row.key]?.brand ||
+      $viewState.inventory.idToItem[r.row.key]?.manufacturer ||
+        $viewState.inventory.idToItem[r.row.key]?.brand ||
         "Unspecified",
     );
   $: brands = [...new Set(rows.map(brandOf))].sort();
@@ -203,7 +216,7 @@
         (r) => !isCreation(r) && listingStatus(r, now) === "Ready to publish",
       ));
   $: creating = review.length > 0 && review.every(isCreation);
-  $: latest = Object.values(audit.runs)
+  $: latest = Object.values($auditRuns)
     .filter(
       (r) =>
         r.mode === "catalogue" &&
@@ -211,7 +224,7 @@
         r.marketplaceId === UK_MARKETPLACE,
     )
     .sort((a, b) => b.startedAt - a.startedAt)[0];
-  $: lastSuccess = Object.values(audit.runs)
+  $: lastSuccess = Object.values($auditRuns)
     .filter(
       (r) =>
         r.mode === "catalogue" &&
@@ -233,7 +246,7 @@
     refreshStarted = 0;
   }
   $: suggestions =
-    (Object.values($store.amazonCatalog?.rawResponsesById || {}) as any[])
+    (Object.values($viewState.amazonCatalog?.rawResponsesById || {}) as any[])
       .filter(
         (v) =>
           v.kind === "product_type_search" &&
@@ -305,10 +318,10 @@
     ? projectPreparation(
         reviewPricing.prep,
         audit,
-        $store.inventory,
-        $store.listings,
+        $viewState.inventory,
+        $viewState.listings,
         undefined,
-        $store.amazonCatalog,
+        $viewState.amazonCatalog,
       )
     : [];
   $: offerPrep = Object.entries(offerChoices).reduce(
@@ -324,10 +337,10 @@
       ? projectPreparation(
           offerPrep,
           audit,
-          $store.inventory,
-          $store.listings,
+          $viewState.inventory,
+          $viewState.listings,
           undefined,
-          $store.amazonCatalog,
+          $viewState.amazonCatalog,
         )
       : []
   ).filter((r) => offerKeys.includes(r.row.key));
@@ -574,15 +587,17 @@
     });
   }
   $: matchingResults = (
-    Object.values($store.amazonCatalog?.rawResponsesById || {}) as any[]
+    Object.values($viewState.amazonCatalog?.rawResponsesById || {}) as any[]
   ).filter(
     (v) =>
       matchRequestIds.includes(v.requestId) &&
       v.kind === "catalog_search_by_jan",
   );
-  $: if (matchRequestIds.includes($store.amazonCatalog?.lastFailedRequestId))
+  $: if (
+    matchRequestIds.includes($viewState.amazonCatalog?.lastFailedRequestId)
+  )
     error =
-      $store.amazonCatalog.lastProbeError ||
+      $viewState.amazonCatalog.lastProbeError ||
       "Amazon catalogue lookup failed. Retry Find ASIN matches.";
   function discover(r: PreparationRow) {
     return run(async () => {
@@ -684,7 +699,7 @@
         ><button
           class="primary"
           disabled={busy ||
-            !$store.inventory.initialized ||
+            !$viewState.inventory.initialized ||
             !inventoryJans.length ||
             scan?.status === "running"}
           on:click={startScan}
@@ -894,9 +909,9 @@
             {@const choice = offerChoices[r.row.key]}
             {@const ourPhoto = localOfferImage(
               r.row,
-              $store.inventory,
-              $store.listings,
-              $store.photos,
+              $viewState.inventory,
+              $viewState.listings,
+              $listingPhotos,
             )}
             {@const candidate = r.offerMatch?.candidates.find(
               (c) => c.asin === choice.asin,
@@ -939,9 +954,9 @@
                   <p>{r.row.title} {r.row.subtype}</p>
                   <p>
                     Catalogue: {Number(
-                      $store.inventory.idToItem[r.row.key]?.price,
+                      $viewState.inventory.idToItem[r.row.key]?.price,
                     ) > 0
-                      ? `EUR ${Number($store.inventory.idToItem[r.row.key].price).toFixed(2)}`
+                      ? `EUR ${Number($viewState.inventory.idToItem[r.row.key].price).toFixed(2)}`
                       : "price unavailable"}
                   </p>
                 </div>
@@ -1097,7 +1112,7 @@
             : `Publish these ${review.length} products`}</button
         ><button on:click={() => (reviewKeys = [])}>Cancel</button>
       </section>{/if}
-    {#if !$store.inventory.initialized}<p role="status">
+    {#if !$viewState.inventory.initialized}<p role="status">
         Loading your catalogue...
       </p>{:else if !visible.length}<p>
         No products in this category match your filters.
@@ -1140,13 +1155,13 @@
                   {#each newFamily as r}<tr
                       ><td
                         >{r.row.subtype ||
-                          $store.listings.handleToListing[family]
+                          $viewState.listings.handleToListing[family]
                             ?.variantOptionsByItemId?.[r.row.key] ||
                           r.row.jan}</td
                       ><td
                         ><ImageThumbnail
-                          src={$store.inventory.idToItem[r.row.key]?.image ||
-                            ""}
+                          src={$viewState.inventory.idToItem[r.row.key]
+                            ?.image || ""}
                           alt={r.row.subtype}
                           width="64px"
                           height="64px"
@@ -1154,7 +1169,7 @@
                         /></td
                       ><td>{r.row.jan}</td><td
                         >€{Number(
-                          $store.inventory.idToItem[r.row.key]?.price || 0,
+                          $viewState.inventory.idToItem[r.row.key]?.price || 0,
                         ).toFixed(2)}</td
                       ><td>{r.row.onHand}</td></tr
                     >{/each}
