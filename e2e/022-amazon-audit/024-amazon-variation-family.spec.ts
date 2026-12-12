@@ -1,7 +1,6 @@
-import { test, expect } from "../fixtures/auth";
+import { test, expect } from "../fixtures/queued-requests";
 import { initializeApp, getApps } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
-process.env.FIRESTORE_EMULATOR_HOST ||= "localhost:18080";
 const app =
   getApps().find((a) => a.name === "amazon-family-browser") ||
   initializeApp({ projectId: "demo-test-project" }, "amazon-family-browser");

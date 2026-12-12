@@ -1,4 +1,4 @@
-import { test, expect } from "../fixtures/auth";
+import { test, expect } from "../fixtures/queued-requests";
 import { initializeApp, deleteApp } from "firebase-admin/app";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 
@@ -12,7 +12,6 @@ test("prepare supplier offers on the main screen and sync individually or in bul
       contentType: "image/jpeg",
     }),
   );
-  process.env.FIRESTORE_EMULATOR_HOST ||= "localhost:18080";
   const at = Date.now(),
     sellerId = `supplier-offers-${at}`;
   const app = initializeApp({ projectId: "demo-test-project" }, sellerId),
@@ -125,15 +124,23 @@ test("prepare supplier offers on the main screen and sync individually or in bul
   await batch.commit();
   try {
     await page.goto("/amazon-listings");
-    const screen = page.getByRole("region", { name: "Amazon sync issues" });
-    await screen.getByLabel("Search listings").fill(String(at));
-    await screen.getByRole("button", { name: /^Pilot \(/ }).click();
-    await expect(screen).toContainText(
-      "Pilot approval is still to be verified",
+    const screen = page.getByRole("region", { name: "Amazon sync dashboard" });
+    await screen.getByLabel("Search", { exact: true }).fill(String(at));
+    const brand = screen.getByLabel("Brand", { exact: true });
+    await brand.selectOption("Pilot");
+    await expect(screen.locator(".listing")).toHaveCount(1);
+    await expect(screen.locator(".listing")).toContainText(
+      `Pilot Supplier demo ${at}`,
     );
-    await screen.getByRole("button", { name: /^All brands \(/ }).click();
+    await brand.selectOption("All");
     await screen
-      .getByRole("button", { name: "Prepare offers (3 listings)", exact: true })
+      .getByRole("button", {
+        name: "One matched Amazon listing · UK (3)",
+        exact: true,
+      })
+      .click();
+    await screen
+      .getByRole("button", { name: "Review offers (3 listings)", exact: true })
       .click();
     const editor = screen.getByRole("region", {
       name: "Prepare existing Amazon offers",
@@ -158,7 +165,10 @@ test("prepare supplier offers on the main screen and sync individually or in bul
     }
     await editor.getByRole("button", { name: "Save offer choices" }).click();
     await expect(editor.getByRole("status")).toContainText("Choices saved");
-    await screen.getByRole("button", { name: /^Zebra \(/ }).click();
+    await brand.selectOption("Zebra");
+    await screen
+      .getByRole("button", { name: "New listings · UK (1)", exact: true })
+      .click();
     const presence = screen.locator('details[data-issue="presence"]');
     await presence.locator("summary").click();
     await expect(presence).toContainText(products[1].asin);
@@ -185,9 +195,12 @@ test("prepare supplier offers on the main screen and sync individually or in bul
     ).docs[0].data();
     expect(first.entries).toHaveLength(1);
     expect(first.entries[0].sku).toBe(products[1].jan);
-    await screen.getByRole("button", { name: /^All brands \(/ }).click();
+    await brand.selectOption("All");
     await screen
-      .getByRole("button", { name: /^Sync all listings with changes/ })
+      .getByRole("button", {
+        name: "Sync all listings with changes (2)",
+        exact: true,
+      })
       .click();
     await expect
       .poll(
@@ -207,12 +220,15 @@ test("prepare supplier offers on the main screen and sync individually or in bul
         .get()
     ).docs.map((d) => d.data());
     expect(
-      new Set(requests.flatMap((r) => r.entries.map((e: any) => e.sku))).size,
-    ).toBe(3);
+      requests.flatMap((r) => r.entries.map((e: any) => e.sku)).sort(),
+    ).toEqual(products.map((p) => p.jan).sort());
     for (const r of requests)
       for (const e of r.entries) {
         expect(e.body.requirements).toBe("LISTING_OFFER_ONLY");
         expect(e.body.productType).toBe("PRODUCT");
+        expect(e.body.attributes.merchant_suggested_asin[0].value).toBe(
+          products.find((p) => p.jan === e.sku)?.asin,
+        );
         expect(Object.keys(e.body.attributes).sort()).toEqual([
           "condition_type",
           "fulfillment_availability",

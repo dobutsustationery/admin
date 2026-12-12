@@ -1,4 +1,4 @@
-import { test, expect } from "../fixtures/auth";
+import { test, expect } from "../fixtures/queued-requests";
 import { initializeApp, deleteApp } from "firebase-admin/app";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 
@@ -6,7 +6,6 @@ test("group EU GPSR issues by listing and queue only selected marketplace compli
   authenticatedPage: page,
 }) => {
   test.setTimeout(90000);
-  process.env.FIRESTORE_EMULATOR_HOST ||= "localhost:18080";
   const at = Date.now(),
     sellerId = `gpsr-${at}`,
     handle = sellerId,

@@ -1,4 +1,4 @@
-import { test, expect } from "../fixtures/auth";
+import { test, expect } from "../fixtures/queued-requests";
 import { initializeApp, deleteApp } from "firebase-admin/app";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 
@@ -6,7 +6,6 @@ test("complete a missing tape length and retry with metres without changing inve
   authenticatedPage: page,
 }) => {
   test.setTimeout(90000);
-  process.env.FIRESTORE_EMULATOR_HOST ||= "localhost:18080";
   const at = Date.now(),
     sellerId = `retry-facts-${at}`,
     jan = String(8500000000000 + (at % 1000000000)),
@@ -119,6 +118,10 @@ test("complete a missing tape length and retry with metres without changing inve
     await missing
       .getByRole("button", { name: "Save Amazon product details" })
       .click();
+    // The local snapshot changes before the batch commits and closes the editor.
+    await expect(missing.getByRole("status")).toContainText(
+      "Amazon product details saved",
+    );
     await expect(missing.locator(".missing-fields")).toContainText("Pink");
     await expect(missing.locator(".missing-fields")).not.toContainText("Blue");
     await missing

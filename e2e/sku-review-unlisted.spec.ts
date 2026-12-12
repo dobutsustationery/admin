@@ -7,19 +7,11 @@ test.describe("SKU Review - Unlisted Items", () => {
   test("should flag unlisted items with UNLISTED badge", async ({
     authenticatedPage: page,
   }) => {
-    const broadcastPromise = page
-      .waitForEvent("console", {
-        predicate: (msg) => msg.text().includes("[Broadcast] Stats"),
-        timeout: 30000,
-      })
-      .catch(() => null);
-
     // Direct navigation to target page
     await page.goto("/sku-review/");
     await waitForAppReady(page);
     await expect(page.locator("h1")).toHaveText("SKU Review");
     await page.waitForFunction(() => (window as any).testHelpers);
-    await broadcastPromise;
 
     // Inject Test Data
     await test.step("Inject Test Data", async () => {

@@ -4,6 +4,9 @@ import { loadLiveEnvLocal } from "./e2e/live/load-live-env";
 
 loadLiveEnvLocal();
 const previewPort = Number(process.env.E2E_PREVIEW_PORT || "4173");
+const previewServer = Array.isArray(baseConfig.webServer)
+  ? baseConfig.webServer[0]
+  : baseConfig.webServer;
 
 /**
  * Playwright configuration for Live Integration tests
@@ -33,14 +36,17 @@ export default defineConfig({
 
   // Use the same webServer, but we need to inject the REAL Client ID via ENV
   webServer: {
-    ...baseConfig.webServer,
+    ...previewServer,
     command: `npm run build:local && vite preview --port ${previewPort}`,
     reuseExistingServer: false,
     env: {
-      ...baseConfig.webServer?.env,
+      ...previewServer?.env,
       // Inject Real Google Config for the Frontend to pick up
       VITE_GOOGLE_DRIVE_CLIENT_ID: process.env.E2E_GOOGLE_CLIENT_ID || "",
       VITE_GOOGLE_DRIVE_FOLDER_ID: process.env.E2E_GOOGLE_DRIVE_FOLDER_ID || "",
+      ...(process.env.E2E_GEMINI_API_KEY
+        ? { VITE_GOOGLE_API_KEY: process.env.E2E_GEMINI_API_KEY }
+        : {}),
       // Ensure we have correct scopes
       VITE_GOOGLE_DRIVE_SCOPES: "https://www.googleapis.com/auth/drive.file",
       VITE_ENABLE_TEST_HOOKS: "true",

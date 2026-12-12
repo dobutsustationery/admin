@@ -37,13 +37,12 @@ export default defineConfig({
     trace: "on-first-retry",
     screenshot: "on",
     video: "retain-on-failure",
-    /* Disable animations for stable screenshots */
-    animations: "disabled",
   },
 
   /* Configure visual regression testing */
   expect: {
     toHaveScreenshot: {
+      animations: "disabled",
       /* Hide blinking caret to prevent visual regression failure */
       caret: "hide",
     },

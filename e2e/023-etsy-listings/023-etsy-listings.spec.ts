@@ -1,8 +1,7 @@
-import { test, expect } from "../fixtures/auth";
+import { test, expect } from "../fixtures/queued-requests";
 import { initializeApp, getApps } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 
-process.env.FIRESTORE_EMULATOR_HOST ||= "localhost:18080";
 const app =
   getApps().find((a) => a.name === "etsy-listings-browser") ||
   initializeApp({ projectId: "demo-test-project" }, "etsy-listings-browser");
@@ -240,7 +239,8 @@ test("Etsy mismatch categories, explicit review, quantity request and reload", a
       },
       { merge: true },
     );
-  await expect(failures).not.toContainText("Etsy rejected this test quantity");
+  // The final successful result removes the whole failure panel.
+  await expect(failures).toHaveCount(0);
   await expect(
     page.getByRole("row").filter({ hasText: "Compare 1 variations" }),
   ).not.toContainText("Previous sync (");

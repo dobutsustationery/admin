@@ -1,6 +1,25 @@
-import { test, expect } from "../fixtures/auth";
+import { test, expect } from "../fixtures/queued-requests";
 import { initializeApp, deleteApp } from "firebase-admin/app";
-import { initializeFirestore, Timestamp } from "firebase-admin/firestore";
+import { getFirestore, Timestamp } from "firebase-admin/firestore";
+import { execFileSync } from "node:child_process";
+
+// Each test seeds its entire catalogue. Earlier listings and processing settings
+// would change the global stocked-photo counts and pending originals.
+test.beforeEach(async ({ request }) => {
+  await request.delete(
+    `http://${process.env.FIRESTORE_EMULATOR_HOST}/emulator/v1/projects/demo-test-project/databases/(default)/documents`,
+    { failOnStatusCode: true },
+  );
+});
+
+// Restore the shared data once for subsequent specs.
+test.afterAll(() => {
+  test.setTimeout(60000);
+  execFileSync(process.execPath, [
+    "e2e/helpers/load-test-data-with-local-images.js",
+    "--match-jancodes=10",
+  ]);
+});
 
 test("repair candidates survive reload, redo and require approval before replacement", async ({
   page,
@@ -11,10 +30,7 @@ test("repair candidates survive reload, redo and require approval before replace
   test.setTimeout(90000);
   const key = `repair-${Date.now()}`;
   const app = initializeApp({ projectId: "demo-test-project" }, key);
-  const db = initializeFirestore(app, {
-    host: `127.0.0.1:${process.env.E2E_FIRESTORE_EMULATOR_PORT || "8080"}`,
-    ssl: false,
-  });
+  const db = getFirestore(app);
   const jan = "4999999999911",
     photoId = `${key}-photo`,
     sourceId = `${key}-source`,
@@ -237,6 +253,7 @@ test("repair candidates survive reload, redo and require approval before replace
       .toBe(true);
     await page.getByLabel("Colour correction", { exact: true }).uncheck();
     await page.getByLabel("Remove background", { exact: true }).uncheck();
+    await page.getByLabel("Crop automatically", { exact: true }).uncheck();
     await page
       .getByRole("button", { name: "Process original", exact: true })
       .click();
@@ -338,10 +355,7 @@ test("checks current stocked photos, skips fixed images, remembers good decision
   test.setTimeout(90000);
   const key = `stock-photos-${Date.now()}`;
   const app = initializeApp({ projectId: "demo-test-project" }, key);
-  const db = initializeFirestore(app, {
-    host: `127.0.0.1:${process.env.E2E_FIRESTORE_EMULATOR_PORT || "8080"}`,
-    ssl: false,
-  });
+  const db = getFirestore(app);
   const tracked: any[] = [];
   const at = () => Timestamp.now();
   async function event(type: string, payload: any) {
@@ -562,10 +576,7 @@ test("groups detected photos by listing with hover previews and excludes standal
   test.setTimeout(30000);
   const key = `listing-photos-${Date.now()}`;
   const app = initializeApp({ projectId: "demo-test-project" }, key);
-  const db = initializeFirestore(app, {
-    host: `127.0.0.1:${process.env.E2E_FIRESTORE_EMULATOR_PORT || "8080"}`,
-    ssl: false,
-  });
+  const db = getFirestore(app);
   const seeded: any[] = [];
   async function event(type: string, payload: any) {
     const ref = db.collection("broadcast").doc();
@@ -684,10 +695,7 @@ test("selects originals first, matches a batch by ID and resumes processing afte
   test.setTimeout(60000);
   const key = `picker-repair-${Date.now()}`;
   const app = initializeApp({ projectId: "demo-test-project" }, key);
-  const db = initializeFirestore(app, {
-    host: `127.0.0.1:${process.env.E2E_FIRESTORE_EMULATOR_PORT || "8080"}`,
-    ssl: false,
-  });
+  const db = getFirestore(app);
   const seeded: any[] = [];
   async function event(type: string, payload: any) {
     const ref = db.collection("broadcast").doc();

@@ -1,4 +1,4 @@
-import { test, expect } from "../fixtures/auth";
+import { test, expect } from "../fixtures/queued-requests";
 import { initializeApp, deleteApp } from "firebase-admin/app";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 
@@ -12,7 +12,6 @@ test("map categories and queue individual or bulk issue-specific Amazon updates"
       contentType: "image/jpeg",
     }),
   );
-  process.env.FIRESTORE_EMULATOR_HOST ||= "localhost:18080";
   const at = Date.now(),
     sellerId = `issue-sync-${at}`,
     jan = String(8400000000000 + (at % 1000000000)),

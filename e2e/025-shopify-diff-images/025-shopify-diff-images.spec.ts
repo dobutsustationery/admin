@@ -1,4 +1,4 @@
-import { test, expect } from "../fixtures/auth";
+import { test, expect } from "../fixtures/queued-requests";
 import { resolve } from "node:path";
 
 test("Shopify image differences preview Drive and actual Shopify copies on hover", async ({
