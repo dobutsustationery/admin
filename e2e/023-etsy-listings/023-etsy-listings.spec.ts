@@ -12,41 +12,7 @@ test("Etsy mismatch categories, explicit review, quantity request and reload", a
   authenticatedPage: page,
 }) => {
   test.setTimeout(60000);
-  await db
-    .collection("etsy_listing_catalog")
-    .doc("90001")
-    .set({
-      listingId: "90001",
-      shopId: "test",
-      title: "Test Etsy Pens",
-      description: "Old description",
-      state: "active",
-      currency: "EUR",
-      url: "https://www.etsy.com/listing/90001",
-      images: [],
-      inventoryError: "",
-      observedAtMs: 1,
-      inventory: {
-        products: [
-          {
-            product_id: 11,
-            sku: "4901234567890Blue",
-            property_values: [{ values: ["Blue"] }],
-            offerings: [
-              {
-                quantity: 8,
-                is_enabled: true,
-                price: { amount: 450, divisor: 100 },
-              },
-            ],
-          },
-        ],
-      },
-    });
-  await db
-    .collection("etsy_listing_sync")
-    .doc("state")
-    .set({ listingIds: ["90001"], currency: "EUR", completedAtMs: 1 });
+  await seedEtsy();
   await page.goto("/etsy-listings");
   await expect(
     page.getByRole("heading", { name: "Etsy listings", exact: true }),
@@ -266,6 +232,70 @@ test("Shopify quantity category submits inventory-only changes", async ({
   await expect(
     page.getByRole("heading", { name: "Shopify Listings", exact: true }),
   ).toBeVisible();
+  await seedShopify(page);
+  await page.getByRole("button", { name: /^Quantity\s+1$/i }).click();
+  const section = page.locator("details.issue-section").filter({
+    has: page.locator("summary strong", { hasText: "Inventory Quantity" }),
+  });
+  await section.locator("summary").click();
+  await expect(
+    section.getByRole("link", { name: "test-shopify-stock-only", exact: true }),
+  ).toBeVisible();
+  await section
+    .getByRole("button", { name: "Sync all (1)", exact: true })
+    .click();
+  await expect(
+    page.getByText("Queued 1 Shopify sync request for Inventory Quantity.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  const requests = await db.collection("request_shopify_sync").get();
+  const request = requests.docs
+    .map((d) => d.data())
+    .find((d) => d.handle === "test-shopify-stock-only");
+  expect(request?.syncMode).toBe("inventory");
+  expect(request?.variants).toHaveLength(1);
+  expect(request?.variants[0].available).toBe(3);
+});
+
+async function seedEtsy() {
+  await db
+    .collection("etsy_listing_catalog")
+    .doc("90001")
+    .set({
+      listingId: "90001",
+      shopId: "test",
+      title: "Test Etsy Pens",
+      description: "Old description",
+      state: "active",
+      currency: "EUR",
+      url: "https://www.etsy.com/listing/90001",
+      images: [],
+      inventoryError: "",
+      observedAtMs: 1,
+      inventory: {
+        products: [
+          {
+            product_id: 11,
+            sku: "4901234567890Blue",
+            property_values: [{ values: ["Blue"] }],
+            offerings: [
+              {
+                quantity: 8,
+                is_enabled: true,
+                price: { amount: 450, divisor: 100 },
+              },
+            ],
+          },
+        ],
+      },
+    });
+  await db
+    .collection("etsy_listing_sync")
+    .doc("state")
+    .set({ listingIds: ["90001"], currency: "EUR", completedAtMs: Date.now() });
+}
+async function seedShopify(page: import("@playwright/test").Page) {
   await page.evaluate(() => {
     const store = (window as any).store,
       s = store.getState(),
@@ -330,32 +360,92 @@ test("Shopify quantity category submits inventory-only changes", async ({
         },
         shopifyCatalog: {
           ...s.shopifyCatalog,
+          hasCompletedFullSync: true,
+          lastSyncCompletedAtMs: Date.now(),
           handleToListing: { [h]: remote },
         },
       },
     });
   });
-  await page.getByRole("button", { name: /^Quantity\s+1$/i }).click();
-  const section = page.locator("details.issue-section").filter({
-    has: page.locator("summary strong", { hasText: "Inventory Quantity" }),
-  });
-  await section.locator("summary").click();
+}
+
+test("Listing sync scopes stock, finds the same JAN across stores and queues only the selection", async ({
+  authenticatedPage: page,
+}) => {
+  test.setTimeout(60000);
+  await seedEtsy();
+  await page.goto("/listing-sync?channel=shopify");
+  await waitForAppReady(page);
+  await seedShopify(page);
   await expect(
-    section.getByRole("link", { name: "test-shopify-stock-only", exact: true }),
+    page.getByRole("button", { name: "Sync stock for 1 listing", exact: true }),
   ).toBeVisible();
-  await section
-    .getByRole("button", { name: "Sync all (1)", exact: true })
+  const search = page.getByRole("searchbox", {
+    name: "Find a product or code",
+  });
+  await search.fill("4901234567890");
+  await expect(page.getByText(/Exact code across all channels/)).toContainText(
+    "2 listings",
+  );
+  await expect(
+    page.getByRole("button", { name: /Sync stock for/ }),
+  ).toHaveCount(0);
+  await search.clear();
+  await expect(
+    page.getByRole("button", { name: "Sync stock for 1 listing", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "All channels", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Sync stock for 2 listings" }),
+  ).toBeVisible();
+  await page.screenshot({ path: "/tmp/listing-sync-preview.png" });
+  await page
+    .getByRole("checkbox", { name: "Select Test Etsy Pens for Stock" })
+    .check();
+  const before = await db.collection("request_shopify_sync").get();
+  const previous = await db.collection("request_etsy_listings").get();
+  await page
+    .getByRole("button", { name: "Sync stock for 1 selected listing" })
     .click();
   await expect(
-    page.getByText("Queued 1 Shopify sync request for Inventory Quantity.", {
-      exact: true,
-    }),
+    page
+      .getByRole("status")
+      .filter({ hasText: "Sync stock queued for 1 listing" }),
   ).toBeVisible();
-  const requests = await db.collection("request_shopify_sync").get();
-  const request = requests.docs
-    .map((d) => d.data())
-    .find((d) => d.handle === "test-shopify-stock-only");
-  expect(request?.syncMode).toBe("inventory");
-  expect(request?.variants).toHaveLength(1);
-  expect(request?.variants[0].available).toBe(3);
+  const after = await db.collection("request_etsy_listings").get();
+  const request = after.docs.find(
+    (d) => !previous.docs.some((p) => p.id === d.id),
+  )!;
+  expect(request.data()).toMatchObject({
+    mode: "sync",
+    field: "quantity",
+    entries: [
+      { listingId: "90001", deactivate: false, targets: [{ value: 3 }] },
+    ],
+  });
+  expect(
+    (
+      await db
+        .collection("sync")
+        .doc("etsy-listings-" + request.id + "-requested")
+        .get()
+    ).exists,
+  ).toBe(true);
+  expect((await db.collection("request_shopify_sync").get()).size).toBe(
+    before.size,
+  );
+  await expect(
+    page.getByRole("button", { name: /In progress\s+1/ }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Sync stock", exact: true }).click();
+  await expect
+    .poll(async () => (await db.collection("request_shopify_sync").get()).size)
+    .toBe(before.size + 1);
+  const stock = (await db.collection("request_shopify_sync").get()).docs.find(
+    (d) => !before.docs.some((p) => p.id === d.id),
+  )!;
+  expect(stock.data()).toMatchObject({
+    syncMode: "inventory",
+    variants: [{ available: 3 }],
+  });
 });

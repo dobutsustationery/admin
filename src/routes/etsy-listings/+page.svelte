@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from "$app/stores";
   import { onDestroy } from "svelte";
   import { firestore } from "$lib/firebase";
   import { store } from "$lib/store";
@@ -36,8 +37,8 @@
     error = "",
     message = "",
     busy = false;
-  let search = "",
-    filter: EtsyIssue | "all" = "quantity",
+  let search = $page.url.searchParams.get("q") || "",
+    filter: EtsyIssue | "all" = search ? "all" : "quantity",
     selected = new Set<string>();
   let review: { field: string; rows: EtsyRow[]; entries: any[] } | null = null;
   let account = "",
@@ -103,7 +104,7 @@
   $: visible = rows.filter(
     (r) =>
       (filter === "all" || r.issues.includes(filter)) &&
-      `${r.title} ${r.matches.map((m) => `${m.sku} ${m.label} ${m.itemKey}`).join(" ")}`
+      `${r.key} ${r.title} ${r.matches.map((m) => `${m.sku} ${m.label} ${m.itemKey}`).join(" ")}`
         .toLowerCase()
         .includes(search.toLowerCase()),
   );

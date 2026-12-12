@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from "$app/stores";
   import { onDestroy, tick } from "svelte";
   import {
     addDoc,
@@ -45,10 +46,15 @@
   import type { AmazonSyncBrand } from "$lib/amazon-defaults";
 
   type Filter = "overview" | AmazonSyncIssue | MarketplaceIssue;
-  let filter: Filter = "overview",
+  const issue = $page.url.searchParams.get("issue") || "";
+  let filter: Filter =
+      Object.hasOwn(amazonSyncIssues, issue) ||
+      Object.hasOwn(marketplaceIssues, issue)
+        ? (issue as Filter)
+        : "overview",
     market = "all",
     brand = "All",
-    search = "";
+    search = $page.url.searchParams.get("q") || "";
   let selected = new Set<string>();
   let value = "",
     language = "",

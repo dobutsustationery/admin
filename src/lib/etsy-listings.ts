@@ -143,6 +143,13 @@ export function etsyComparison(
       skuKeys.set(sku, keys);
     }
   }
+  const byHandle = new Map<string, string[]>();
+  for (const [key, handle] of Object.entries(
+    root.listings?.idToHandle || {},
+  ) as [string, string][]) {
+    if (!byHandle.has(handle)) byHandle.set(handle, []);
+    byHandle.get(handle)!.push(key);
+  }
   const linked = new Set<string>();
   const rows: EtsyRow[] = listings.map((remote) => {
     const products = (remote.inventory?.products || []).filter(
@@ -278,9 +285,7 @@ export function etsyComparison(
       listing.title.toLowerCase() === "untitled"
     )
       continue;
-    const keys = Object.entries(root.listings?.idToHandle || {})
-      .filter(([, h]) => h === handle)
-      .map(([k]) => k);
+    const keys = byHandle.get(handle) || [];
     if (
       !keys.some(
         (k) =>

@@ -296,6 +296,14 @@ function createWorker({ db, getConfig, now = Date.now, delay = sleep }) {
         field === "quantity" &&
         offerings.length > 0 &&
         offerings.every((o) => o.quantity === 0);
+      if (
+        field === "quantity" &&
+        typeof entry.deactivate === "boolean" &&
+        entry.deactivate !== deactivated
+      )
+        throw Error(
+          "Stock changed. Check the listing again before choosing whether to deactivate it.",
+        );
       if (deactivated) {
         // Etsy rejects an all-zero inventory matrix, even for an inactive
         // listing. Remove it from sale and retain Etsy's saved quantities.
