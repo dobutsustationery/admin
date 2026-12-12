@@ -1,4 +1,4 @@
-import { type Page, expect } from "@playwright/test";
+import { type Page } from "@playwright/test";
 
 /**
  * Waits for the application to be fully ready (loading screen removed)
@@ -8,15 +8,11 @@ import { type Page, expect } from "@playwright/test";
  */
 export async function waitForAppReady(page: Page) {
   console.log("⏳ Waiting for application to be ready...");
-  const loadingOverlay = page.locator(".loading-overlay");
-  await loadingOverlay.waitFor({ state: "detached", timeout: 30000 });
-
-  // Some CI runs can briefly re-attach the overlay after auth/store hydration.
-  // Require stable absence before moving on to screenshot capture.
-  for (let i = 0; i < 5; i += 1) {
-    await loadingOverlay.waitFor({ state: "detached", timeout: 5000 });
-    await page.waitForTimeout(100);
-  }
+  // The overlay can be absent before auth hydration starts. Wait for the
+  // signed-in shell and completed initial replay together.
+  await page
+    .locator("body:not(:has(.loading-overlay)) .app-shell main.main-content")
+    .waitFor({ state: "visible", timeout: 30000 });
   console.log("   ✓ Application ready (loading screen removed)");
 }
 

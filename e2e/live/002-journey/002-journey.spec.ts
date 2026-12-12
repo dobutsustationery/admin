@@ -1,11 +1,11 @@
+import type { Page } from "@playwright/test";
 import { test, expect } from "../../live/fixtures";
 import { createScreenshotHelper } from "../../helpers/screenshot-helper";
 import { TestDocumentationHelper } from "../../helpers/test-documentation-helper";
 import * as path from "path";
 
 const PREFERRED_MEDIA_ITEM_ID =
-  process.env.E2E_GOOGLE_PREFERRED_MEDIA_ITEM_ID ??
-  "IMG_8103.heic";
+  process.env.E2E_GOOGLE_PREFERRED_MEDIA_ITEM_ID ?? "IMG_8103.heic";
 const LIVE_IMPORT_TIMEOUT_MS = Number(
   process.env.E2E_LIVE_IMPORT_TIMEOUT_MS ?? "30000",
 );
@@ -60,8 +60,8 @@ async function waitForVisibleImagesToRender(page: any) {
   });
 }
 
-async function importSinglePhotoFromDrive(
-  page: any,
+async function importSinglePhotoFromAlbum(
+  page: Page,
   preferredId: string | null,
 ) {
   const importOnce = async () =>
@@ -182,12 +182,12 @@ test.describe("Live Journey", () => {
 
     await page.waitForFunction(
       () =>
-        typeof (window as any).__E2E_IMPORT_PHOTOS_FROM_DRIVE__ === "function",
+        typeof (window as any).__E2E_IMPORT_PHOTOS_FROM_ALBUM__ === "function",
       undefined,
       { timeout: 15000 },
     );
 
-    const importResult = await importSinglePhotoFromDrive(
+    const importResult = await importSinglePhotoFromAlbum(
       page,
       PREFERRED_MEDIA_ITEM_ID,
     );
@@ -300,6 +300,25 @@ test.describe("Live Journey", () => {
     await expect(async () => {
       await expect(categorizeBtn).toBeEnabled();
     }).toPass({ timeout: 90000 });
+    // A photo without a barcode can stay in the queue. A caught API error
+    // looks identical on screen, so check for that failure separately.
+    const categorizationErrors: string[] = [];
+    page.on("console", (message) => {
+      if (
+        message.type() === "error" &&
+        /^(Error categorizing item |Categorize Error:)/.test(message.text())
+      ) {
+        const detail = message
+          .text()
+          .split("\n")[0]
+          .replace(
+            /^Error categorizing item [^:]+:/,
+            "Error categorizing photo:",
+          )
+          .replace(/https?:\/\/\S+|[\w-]{30,}/g, "[redacted]");
+        categorizationErrors.push(detail.slice(0, 240));
+      }
+    });
     await categorizeBtn.click();
 
     await expect
@@ -308,6 +327,10 @@ test.describe("Live Journey", () => {
     await expect
       .poll(async () => await categorizeBtn.isEnabled(), { timeout: 90000 })
       .toBe(true);
+    expect(
+      categorizationErrors,
+      "Photo categorization logged an error",
+    ).toEqual([]);
 
     const finalChecks = [
       {

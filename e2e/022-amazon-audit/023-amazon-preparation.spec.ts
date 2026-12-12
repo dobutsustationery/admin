@@ -1,6 +1,6 @@
-import { test, expect } from "../fixtures/auth";
+import { test, expect } from "../fixtures/queued-requests";
 import { initializeApp, deleteApp } from "firebase-admin/app";
-import { initializeFirestore, Timestamp } from "firebase-admin/firestore";
+import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { createRequire } from "node:module";
 const { createWorker } = createRequire(import.meta.url)(
   "../../functions/shared/amazon-preparation-worker.cjs",
@@ -42,11 +42,7 @@ test("prepare, leave an issue for later, and publish only the validated product"
     good = `${jan}Blue`,
     bad = `${jan}Green`;
   const app = initializeApp({ projectId: "demo-test-project" }, sellerId);
-  const db = initializeFirestore(app, {
-    host: `127.0.0.1:${process.env.E2E_FIRESTORE_EMULATOR_PORT || "8080"}`,
-    ssl: false,
-    preferRest: false,
-  });
+  const db = getFirestore(app);
   const observation = (sku: string) => ({
     sku,
     summaries: [
@@ -328,11 +324,7 @@ test("one factor previews all prices before apply and survives reload", async ({
   const at = Date.now(),
     sellerId = `pricing-${at}`;
   const app = initializeApp({ projectId: "demo-test-project" }, sellerId);
-  const db = initializeFirestore(app, {
-    host: `127.0.0.1:${process.env.E2E_FIRESTORE_EMULATOR_PORT || "8080"}`,
-    ssl: false,
-    preferRest: false,
-  });
+  const db = getFirestore(app);
   const keys = [`${at}1`, `${at}2`];
   const events = [
     ...keys.map((key, i) => ({

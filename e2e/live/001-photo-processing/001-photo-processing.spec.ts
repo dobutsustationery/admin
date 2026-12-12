@@ -1,11 +1,11 @@
+import type { Page } from "@playwright/test";
 import { test, expect } from "../fixtures";
 import { createScreenshotHelper } from "../../helpers/screenshot-helper";
 import { TestDocumentationHelper } from "../../helpers/test-documentation-helper";
 import * as path from "path";
 
 const PREFERRED_MEDIA_ITEM_ID =
-  process.env.E2E_GOOGLE_PREFERRED_MEDIA_ITEM_ID ??
-  "IMG_8103.heic";
+  process.env.E2E_GOOGLE_PREFERRED_MEDIA_ITEM_ID ?? "IMG_8103.heic";
 const LIVE_IMPORT_TIMEOUT_MS = Number(
   process.env.E2E_LIVE_IMPORT_TIMEOUT_MS ?? "30000",
 );
@@ -61,8 +61,8 @@ async function waitForVisibleImagesToRender(page: any) {
   });
 }
 
-async function importSinglePhotoFromDrive(
-  page: any,
+async function importSinglePhotoFromAlbum(
+  page: Page,
   preferredId: string | null,
 ) {
   const importOnce = async () =>
@@ -160,8 +160,7 @@ async function importSinglePhotoFromDrive(
 async function waitForHistoryThumbnailsToRender(page: any) {
   await expect
     .poll(
-      async () =>
-        await page.locator("table.history-table tbody tr").count(),
+      async () => await page.locator("table.history-table tbody tr").count(),
       { timeout: 30000 },
     )
     .toBeGreaterThan(0);
@@ -258,7 +257,7 @@ test.describe("Live Photo Processing", () => {
 
     await page.waitForFunction(
       () =>
-        typeof (window as any).__E2E_IMPORT_PHOTOS_FROM_DRIVE__ === "function",
+        typeof (window as any).__E2E_IMPORT_PHOTOS_FROM_ALBUM__ === "function",
       undefined,
       { timeout: 15000 },
     );
@@ -268,7 +267,7 @@ test.describe("Live Photo Processing", () => {
       { timeout: 30000 },
     );
 
-    const importResult = await importSinglePhotoFromDrive(
+    const importResult = await importSinglePhotoFromAlbum(
       page,
       PREFERRED_MEDIA_ITEM_ID,
     );
@@ -577,7 +576,8 @@ test.describe("Live Photo Processing", () => {
       const completeChecks = [
         {
           description: `${buttonLabel} added one new history version`,
-          check: async () => await expect(historyRows).toHaveCount(expectedCount),
+          check: async () =>
+            await expect(historyRows).toHaveCount(expectedCount),
         },
       ];
 
@@ -587,7 +587,7 @@ test.describe("Live Photo Processing", () => {
         completeChecks,
       );
       await waitForHistoryToSettle();
-      await ensureStableViewport(page);
+      await prepareFullPageCapture(page);
       await screenshots.capture(
         page,
         completeScreenshot.replace(/^\d{3}-/, "").replace(/\.png$/, ""),
@@ -636,7 +636,7 @@ test.describe("Live Photo Processing", () => {
       finalChecks,
     );
     await waitForHistoryToSettle();
-    await ensureStableViewport(page);
+    await prepareFullPageCapture(page);
     await screenshots.capture(page, "processed-history", {
       fullPage: true,
       programmaticCheck: async () => {

@@ -1,22 +1,15 @@
 import { test, expect } from "@playwright/test";
-import { waitForAppReady } from "./helpers/loading-helper";
-
-// Remove createTestUser as we don't need auth for direct store manipulation
-const createTestUser = async (page: any) => {}; // Mock if needed or remove usage
 
 test("Publishing a proposal stores draft option label on the listing", async ({
   page,
 }) => {
-  await createTestUser(page);
-
   const timestamp = Date.now();
   const janCode = `PUB${timestamp}`;
   const itemId = `item-${timestamp}`;
 
-  // 1. Load App Environment
+  // This exercises the store directly on the signed-out page.
   await page.goto("/");
   page.on("console", (msg) => console.log("PAGE LOG:", msg.text()));
-  await waitForAppReady(page);
   await page.waitForFunction(() => (window as any).testHelpers);
 
   // 2. Inject State & Execute Logic directly

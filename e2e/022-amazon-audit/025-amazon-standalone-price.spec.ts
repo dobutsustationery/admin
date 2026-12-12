@@ -1,4 +1,4 @@
-import { test, expect } from "../fixtures/auth";
+import { test, expect } from "../fixtures/queued-requests";
 import { initializeApp, deleteApp } from "firebase-admin/app";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 
@@ -13,7 +13,6 @@ test("standalone price survives save and reload and enables direct Amazon creati
   const sellerId = `standalone-${at}`,
     title = `Amifa standalone paper ${at}`;
   const app = initializeApp({ projectId: "demo-test-project" }, sellerId);
-  process.env.FIRESTORE_EMULATOR_HOST ||= "localhost:18080";
   const db = getFirestore(app);
   const events = [
     {

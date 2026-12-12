@@ -1,4 +1,5 @@
 import { test, expect } from "../fixtures/auth";
+import { waitForAppReady } from "../helpers/loading-helper";
 
 test("operational navigation, tools and obsolete routes remain reachable", async ({
   page,
@@ -7,9 +8,10 @@ test("operational navigation, tools and obsolete routes remain reachable", async
   void authenticatedPage;
   test.setTimeout(60000);
   await page.goto("/");
+  await waitForAppReady(page);
   const nav = page.getByRole("navigation", { name: "Main navigation" });
   await expect(nav).toBeVisible();
-  await expect(nav.locator(".nav-links > li")).toHaveCount(16);
+  await expect(nav.locator(".nav-links > li")).toHaveCount(18);
   const tools = nav
     .locator("details")
     .filter({ has: page.locator("summary", { hasText: "Tools" }) });
@@ -18,9 +20,16 @@ test("operational navigation, tools and obsolete routes remain reachable", async
     .filter({ has: page.locator("summary", { hasText: "Obsolete" }) });
   await expect(tools).not.toHaveAttribute("open", "");
   await expect(obsolete).not.toHaveAttribute("open", "");
-  await expect(
-    nav.getByRole("link", { name: "Amazon Listings", exact: true }),
-  ).toBeVisible();
+  for (const [name, href] of [
+    ["Shopify Listings", "/shopify-listings"],
+    ["Etsy Listings", "/etsy-listings"],
+    ["Amazon Listings", "/amazon-listings"],
+    ["Amazon Categories", "/amazon-categories"],
+  ]) {
+    const link = nav.getByRole("link", { name, exact: true });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", href);
+  }
   await expect(
     page.locator(".quick-actions").getByRole("link", { name: "Receive Order" }),
   ).toBeVisible();
@@ -31,7 +40,10 @@ test("operational navigation, tools and obsolete routes remain reachable", async
   ).toBeVisible();
   await tools.locator("summary").focus();
   await page.keyboard.press("Enter");
-  await expect(tools.getByRole("link")).toHaveCount(11);
+  await expect(tools.getByRole("link")).toHaveCount(12);
+  await expect(
+    tools.getByRole("link", { name: "Repair Imported Photos" }),
+  ).toHaveAttribute("href", "/photo-repair");
   await tools.getByRole("link", { name: "Item History", exact: true }).click();
   await expect(page).toHaveURL(/\/itemhistory\/?$/);
   await expect(tools).toHaveAttribute("open", "");
@@ -39,6 +51,7 @@ test("operational navigation, tools and obsolete routes remain reachable", async
     tools.getByRole("link", { name: "Item History", exact: true }),
   ).toHaveAttribute("aria-current", "page");
   await page.goto("/archives?navigation-test=1");
+  await waitForAppReady(page);
   await expect(obsolete).toHaveAttribute("open", "");
   await expect(obsolete.getByRole("link")).toHaveCount(8);
   await expect(

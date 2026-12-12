@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "../fixtures/auth";
+import { type Page } from "@playwright/test";
+import { test, expect } from "../fixtures/auth";
 import { createScreenshotHelper } from "../helpers/screenshot-helper";
 import { TestDocumentationHelper } from "../helpers/test-documentation-helper";
 import { FlowHelper } from "../helpers/flow-helper";
@@ -171,8 +172,6 @@ async function waitForVisiblePhotoThumbnailsReady(
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
     await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
   });
-  // Final small settle time to ensure UI is stable
-  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
 }
 
 test.describe("Google Photos Integration", () => {
@@ -208,8 +207,10 @@ test.describe("Google Photos Integration", () => {
       const method = route.request().method();
       const corsHeaders = {
         "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-        "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Upload-Content-Type",
+        "Access-Control-Allow-Methods":
+          "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+        "Access-Control-Allow-Headers":
+          "Authorization, Content-Type, X-Upload-Content-Type",
         "Access-Control-Expose-Headers": "Location",
       };
 
@@ -224,7 +225,10 @@ test.describe("Google Photos Integration", () => {
           status: 200,
           contentType: "application/json",
           headers: corsHeaders,
-          body: JSON.stringify({ email: "test@example.com", name: "Test User" }),
+          body: JSON.stringify({
+            email: "test@example.com",
+            name: "Test User",
+          }),
         });
         return;
       }
@@ -341,13 +345,20 @@ test.describe("Google Photos Integration", () => {
       // Drive API
       if (url.includes("/drive/v3/files")) {
         if (method === "GET") {
-          // findFolder() queries or details fetch
-          if (url.includes("?q=")) {
+          // The two picker originals already exist in the mock Drive. Resolve
+          // them by derivation key without sending fake URLs to a real worker.
+          const query = requestUrl.searchParams.get("q");
+          if (query) {
+            const match = query.match(/ext:([12]):identity/);
             await route.fulfill({
               status: 200,
               contentType: "application/json",
               headers: corsHeaders,
-              body: JSON.stringify({ files: [] }),
+              body: JSON.stringify({
+                files: match
+                  ? [{ id: `mock-picker-original-${match[1]}` }]
+                  : [],
+              }),
             });
             return;
           }
@@ -544,7 +555,8 @@ test.describe("Google Photos Integration", () => {
                 id: "connect-thumb-1",
                 description: "Connect Thumb 1",
                 productUrl: "https://mock.photos/connect-thumb-1.jpg",
-                baseUrl: "https://mock.photos/connect-thumb-1.jpg",
+                baseUrl:
+                  "https://lh3.googleusercontent.com/d/mock-connect-thumb-1",
                 filename: "connect-thumb-1.jpg",
                 mimeType: "image/jpeg",
                 mediaMetadata: {
@@ -557,7 +569,8 @@ test.describe("Google Photos Integration", () => {
                 id: "connect-thumb-2",
                 description: "Connect Thumb 2",
                 productUrl: "https://mock.photos/connect-thumb-2.jpg",
-                baseUrl: "https://mock.photos/connect-thumb-2.jpg",
+                baseUrl:
+                  "https://lh3.googleusercontent.com/d/mock-connect-thumb-2",
                 filename: "connect-thumb-2.jpg",
                 mimeType: "image/jpeg",
                 mediaMetadata: {
@@ -584,41 +597,44 @@ test.describe("Google Photos Integration", () => {
     ]);
 
     // 3. Picker Flow
-    await flow.step(
-      "Picker Flow",
-      "picker-selection",
-      [
-        {
-          description: "Start Selection",
-          check: async () => {
-            const btn = page.getByRole("button", { name: "Select Photos" });
-            await btn.waitFor({ state: "visible", timeout: 5000 });
-            await btn.click();
-          },
+    await flow.step("Picker Flow", "picker-selection", [
+      {
+        description: "Start Selection",
+        check: async () => {
+          const btn = page.getByRole("button", { name: "Select Photos" });
+          await btn.waitFor({ state: "visible", timeout: 5000 });
+          await btn.click();
         },
-        {
-          description: "Wait for Polling (Mocked)",
-          check: async () => {
-            // This status can be brief in fast runs; assert end state instead of transient visibility.
-            await expect(
-              page.locator("text=Selection in progress..."),
-            ).toBeHidden({ timeout: 15000 });
-
-            // Check that 2 photos are rendered
-            await expect(
-              page.locator('[data-testid^="photo-thumbnail-"]'),
-            ).toHaveCount(2, { timeout: 15000 });
-          },
+      },
+      {
+        description: "Wait for Polling (Mocked)",
+        check: async () => {
+          // Two thumbnails were already present before opening the picker.
+          // Wait for the replacement IDs, not just the existing count.
+          for (const id of ["1", "2"]) {
+            const thumbnail = page.getByTestId(`photo-thumbnail-${id}`);
+            await expect(thumbnail).toBeVisible({ timeout: 15000 });
+            await expect(thumbnail).toHaveAttribute(
+              "data-upload-status",
+              "completed",
+            );
+          }
+          await expect(
+            page.getByRole("button", { name: "Select Photos" }),
+          ).toBeEnabled();
+          await expect(
+            page.locator('[data-testid^="photo-thumbnail-"]'),
+          ).toHaveCount(2, { timeout: 15000 });
         },
-        {
-          description: "Verify Photos",
-          check: async () => {
-            await waitForVisiblePhotoThumbnailsReady(page, 2);
-            await waitForImages(page);
-          },
+      },
+      {
+        description: "Verify Photos",
+        check: async () => {
+          await waitForVisiblePhotoThumbnailsReady(page, 2);
+          await waitForImages(page);
         },
-      ],
-    );
+      },
+    ]);
 
     docHelper.writeReadme();
   });

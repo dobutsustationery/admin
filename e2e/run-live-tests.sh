@@ -110,6 +110,12 @@ echo "🔥 Starting Firebase emulators..."
 kill_stale_emulator_port_processes
 (npm run env:functions:local && firebase emulators:start --project "${FIREBASE_PROJECT_ID}" --config "${FIREBASE_CONFIG_PATH}") > "${EMULATOR_LOG_PATH}" 2>&1 &
 EMULATOR_PID=$!
+stop_live_emulators() {
+  echo "🧹 Stopping emulators..."
+  kill "$EMULATOR_PID" 2>/dev/null || true
+  wait "$EMULATOR_PID" 2>/dev/null || true
+}
+trap stop_live_emulators EXIT
 echo "   Started emulators (PID: $EMULATOR_PID)"
 
 # Wait for emulators to be ready
@@ -140,8 +146,8 @@ echo "▶️  Running Playwright Live tests..."
 
 # Record test start time
 TEST_START_TIME=$(date +%s)
-npx playwright test --config=playwright.live.config.ts "$@"
-TEST_EXIT_CODE=$?
+TEST_EXIT_CODE=0
+npx playwright test --config=playwright.live.config.ts "$@" || TEST_EXIT_CODE=$?
 
 # Calculate test duration
 TEST_END_TIME=$(date +%s)
@@ -166,12 +172,5 @@ echo "⏱️  Timing Summary"
 echo "=================="
 echo "Test execution time: ${TEST_DURATION}s"
 echo "Total script time:   ${TOTAL_DURATION}s"
-
-# Clean up
-if [ ! -z "$EMULATOR_PID" ]; then
-  echo ""
-  echo "🧹 Stopping emulators..."
-  kill $EMULATOR_PID 2>/dev/null || true
-fi
 
 exit $TEST_EXIT_CODE
