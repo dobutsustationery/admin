@@ -11,7 +11,7 @@ test("operational navigation, tools and obsolete routes remain reachable", async
   await waitForAppReady(page);
   const nav = page.getByRole("navigation", { name: "Main navigation" });
   await expect(nav).toBeVisible();
-  await expect(nav.locator(".nav-links > li")).toHaveCount(18);
+  await expect(nav.locator(".nav-links > li")).toHaveCount(19);
   const tools = nav
     .locator("details")
     .filter({ has: page.locator("summary", { hasText: "Tools" }) });
@@ -21,9 +21,10 @@ test("operational navigation, tools and obsolete routes remain reachable", async
   await expect(tools).not.toHaveAttribute("open", "");
   await expect(obsolete).not.toHaveAttribute("open", "");
   for (const [name, href] of [
-    ["Shopify Listings", "/shopify-listings"],
-    ["Etsy Listings", "/etsy-listings"],
-    ["Amazon Listings", "/amazon-listings"],
+    ["Listing sync", "/listing-sync"],
+    ["Shopify Listings", "/listing-sync?channel=shopify"],
+    ["Etsy Listings", "/listing-sync?channel=etsy"],
+    ["Amazon Listings", "/listing-sync?channel=amazon"],
     ["Amazon Categories", "/amazon-categories"],
   ]) {
     const link = nav.getByRole("link", { name, exact: true });

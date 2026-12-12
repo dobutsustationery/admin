@@ -736,3 +736,24 @@ describe("supplier brands on the main sync screen", () => {
     expect(batchAmazonSync([row], "all")).toEqual([]);
   });
 });
+
+it("keeps a rejected SKU with no ASIN out of new listings and full sync", () => {
+  const s = fixture(),
+    entry = projectAmazonSync(s)[0].entries.presence![0];
+  observe(s, entry, {
+    summaries: [],
+    productTypes: [{ productType: "TOYS_AND_GAMES" }],
+    issues: [
+      { severity: "ERROR", code: "101067", message: "Product type conflict" },
+    ],
+  });
+  const [row] = projectAmazonSync(s);
+  expect(row.details.find((d) => d.issue === "attention")?.reason).toContain(
+    "TOYS_AND_GAMES",
+  );
+  expect(row.details.find((d) => d.issue === "attention")?.reason).toContain(
+    "101067",
+  );
+  expect(batchAmazonSync([row], "presence")).toEqual([]);
+  expect(batchAmazonSync([row], "all")).toEqual([]);
+});

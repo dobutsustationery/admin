@@ -24,6 +24,8 @@ export const complianceKind: Partial<Record<MarketplaceIssue, string>> = {
   gpsr_responsible: "responsible_person",
 };
 export interface MarketplaceOffer {
+  quantity?: number;
+  status?: string;
   sku: string;
   marketplaceId: string;
   asin: string;
@@ -45,7 +47,10 @@ export interface MarketplaceListing {
   issues: MarketplaceIssue[];
 }
 const list = (v: any): any[] => (Array.isArray(v) ? v : []);
-export function projectMarketplaceIssues(state: any): MarketplaceListing[] {
+export function projectMarketplaceIssues(
+  state: any,
+  includeHealthy = false,
+): MarketplaceListing[] {
   const audit = state.amazonAudit;
   if (!audit?.sellerId) return [];
   const items = state.inventory?.idToItem || {};
@@ -162,7 +167,7 @@ export function projectMarketplaceIssues(state: any): MarketplaceListing[] {
         severity: "WARNING",
         suppressed: false,
       });
-    if (!issues.length) continue;
+    if (!issues.length && (!includeHealthy || o.status !== 200)) continue;
     if (!rows.has(handle))
       rows.set(handle, {
         handle,
@@ -181,6 +186,12 @@ export function projectMarketplaceIssues(state: any): MarketplaceListing[] {
       marketplaceId: o.marketplaceId,
       asin: summary.asin || "",
       at: o.at,
+      ...(includeHealthy
+        ? {
+            quantity: qty,
+            status: list(summary.status).join(", "),
+          }
+        : {}),
       issues,
     });
     row.issues = [

@@ -19,6 +19,7 @@
     Image,
     Camera,
     ShoppingBag,
+    RefreshCw,
     Tv,
     CheckSquare,
     FileEdit,
@@ -41,9 +42,22 @@
     { href: "/listings/create", label: "Create Listings", icon: FileEdit },
     { href: "/photos", label: "Photos", icon: Camera },
     { href: "/shopify-products", label: "Product Catalog", icon: ShoppingBag },
-    { href: "/shopify-listings", label: "Shopify Listings", icon: ShoppingBag },
-    { href: "/etsy-listings", label: "Etsy Listings", icon: ShoppingBag },
-    { href: "/amazon-listings", label: "Amazon Listings", icon: ShoppingBag },
+    { href: "/listing-sync", label: "Listing sync", icon: RefreshCw },
+    {
+      href: "/listing-sync?channel=shopify",
+      label: "Shopify Listings",
+      icon: ShoppingBag,
+    },
+    {
+      href: "/listing-sync?channel=etsy",
+      label: "Etsy Listings",
+      icon: ShoppingBag,
+    },
+    {
+      href: "/listing-sync?channel=amazon",
+      label: "Amazon Listings",
+      icon: ShoppingBag,
+    },
     {
       href: "/amazon-categories",
       label: "Amazon Categories",
@@ -107,7 +121,11 @@
     "/cost-ledger-editor": "/unpriced",
     "/rekeyitem": "/inventory",
   };
-  $: pathname = $page.url.pathname.replace(/\/+$/, "") || "/";
+  $: path = $page.url.pathname.replace(/\/+$/, "") || "/";
+  $: pathname =
+    path === "/listing-sync" && $page.url.searchParams.get("channel")
+      ? path + "?channel=" + $page.url.searchParams.get("channel")
+      : path;
   function isActive(href: string, path: string) {
     return (
       path === href ||

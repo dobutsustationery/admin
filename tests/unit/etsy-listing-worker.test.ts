@@ -7,13 +7,20 @@ describe("Etsy listing worker", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
-  it.each(["stock", "zero", "rejected", "wrong_quantity"])(
+  it.each([
+    "stock",
+    "zero",
+    "rejected",
+    "wrong_quantity",
+    "unplanned_deactivation",
+  ])(
     "syncs stock with replaced product IDs, reports progress and ignores duplicate triggers (%s)",
     async (scenario) => {
-      const zeroStock = scenario === "zero";
+      const drift = scenario === "unplanned_deactivation";
+      const zeroStock = scenario === "zero" || drift;
       const rejected = scenario === "rejected";
       const wrongQuantity = scenario === "wrong_quantity";
-      const failed = rejected || wrongQuantity;
+      const failed = drift || rejected || wrongQuantity;
       const docs = new Map<string, any>();
       const db = {
         collection: (name: string) => ({
@@ -149,6 +156,7 @@ describe("Etsy listing worker", () => {
         entries: [
           {
             listingId: "100",
+            ...(drift ? { deactivate: false } : {}),
             targets: [
               {
                 productId: "11",
@@ -172,6 +180,12 @@ describe("Etsy listing worker", () => {
       expect(docs.get("etsy_listing_results/request").results[0].success).toBe(
         !failed,
       );
+      if (drift) {
+        expect(deactivated).toBe(false);
+        expect(
+          docs.get("etsy_listing_results/request").results[0].error,
+        ).toContain("Stock changed");
+      }
       if (wrongQuantity)
         expect(docs.get("etsy_listing_results/request").results[0].error).toBe(
           "Update submitted for 123: requested quantity 3, but Etsy returned 8.",
@@ -182,7 +196,7 @@ describe("Etsy listing worker", () => {
             .offerings[0].quantity,
         ).toBe(zeroStock || failed ? 8 : 3);
         expect(docs.get("etsy_listing_catalog/100").state).toBe(
-          zeroStock ? "inactive" : "active",
+          zeroStock && !drift ? "inactive" : "active",
         );
       }
       expect(docs.get("sync/etsy-listings-request-requested").eventType).toBe(

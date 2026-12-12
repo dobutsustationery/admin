@@ -123,6 +123,7 @@ export interface AmazonSyncDetail {
   reason: string;
 }
 export interface AmazonSyncRow {
+  members?: PreparationRow[];
   brand?: AmazonSyncBrand;
   handle: string;
   title: string;
@@ -235,6 +236,7 @@ export function projectAmazonSync(state: any): AmazonSyncRow[] {
         listing.productCategory || "",
       );
       const result: AmazonSyncRow = {
+        members,
         handle,
         brand,
         title: listing.title,
@@ -379,6 +381,20 @@ export function projectAmazonSync(state: any): AmazonSyncRow[] {
           );
           continue;
         }
+        const rejection =
+          observation?.status === 200 && !liveExisting
+            ? (liveRaw?.issues || []).filter((i: any) => i.severity === "ERROR")
+            : [];
+        if (rejection.length) {
+          detail(
+            r,
+            "attention",
+            mapping.productType,
+            liveType,
+            `No ASIN assigned. ${job?.entry?.body?.productType ? "Submitted type: " + job.entry.body.productType : "Mapped type: " + (mapping.productType || "unknown")}. Amazon type: ${liveRaw?.productTypes?.[0]?.productType || liveRaw?.summaries?.[0]?.productType || "unknown"}. ${rejection.map((i: any) => `${i.code}: ${i.message}`).join(" · ")}`,
+          );
+          continue;
+        }
         const missingFacts = owned
           ? missingAmazonProductFacts(
               mapping.productType,
@@ -400,7 +416,13 @@ export function projectAmazonSync(state: any): AmazonSyncRow[] {
             null,
             job.error || "Amazon rejected this submission.",
           );
-          if (job.status === "unknown") {
+          if (
+            job.status === "unknown" ||
+            (!liveExisting &&
+              job.entry?.method === "PUT" &&
+              JSON.stringify(job.entry.body) ===
+                JSON.stringify(desired.get(r.row.key)?.body))
+          ) {
             continue;
           }
         }
