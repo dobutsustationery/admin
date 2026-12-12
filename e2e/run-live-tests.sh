@@ -137,10 +137,7 @@ for i in {1..30}; do
   sleep 1
 done
 
-echo ""
-echo "🏗️  Building application for emulator mode..."
-npm run build:local
-
+# Playwright builds the preview with the live fixture settings and mock key.
 echo ""
 echo "▶️  Running Playwright Live tests..."
 

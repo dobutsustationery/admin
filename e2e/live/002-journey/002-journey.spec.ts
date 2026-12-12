@@ -160,7 +160,7 @@ test.describe("Live Journey", () => {
     });
   });
 
-  test("Use real photos state and run categorization when queue exists", async ({
+  test("Group an imported photo by a fixed classification", async ({
     page,
     sandboxId,
   }, testInfo) => {
@@ -178,7 +178,6 @@ test.describe("Live Journey", () => {
     const selectedThumbs = selectedQueue.locator(
       '[data-testid^="photo-thumbnail-"]',
     );
-    const categorizedGroups = page.locator('[data-testid^="group-"]');
 
     await page.waitForFunction(
       () =>
@@ -294,77 +293,55 @@ test.describe("Live Journey", () => {
       },
     });
 
-    const categorizeBtn = page.locator("button", {
-      hasText: "Categorize Photos",
-    });
-    await expect(async () => {
-      await expect(categorizeBtn).toBeEnabled();
-    }).toPass({ timeout: 90000 });
-    // A photo without a barcode can stay in the queue. A caught API error
-    // looks identical on screen, so check for that failure separately.
-    const categorizationErrors: string[] = [];
-    page.on("console", (message) => {
-      if (
-        message.type() === "error" &&
-        /^(Error categorizing item |Categorize Error:)/.test(message.text())
-      ) {
-        const detail = message
-          .text()
-          .split("\n")[0]
-          .replace(
-            /^Error categorizing item [^:]+:/,
-            "Error categorizing photo:",
-          )
-          .replace(/https?:\/\/\S+|[\w-]{30,}/g, "[redacted]");
-        categorizationErrors.push(detail.slice(0, 240));
+    const jan = "4901234567894";
+    let classifications = 0;
+    await page.route(
+      "https://generativelanguage.googleapis.com/**",
+      async (route) => {
+        const request = route.request();
+        if (
+          request.method() !== "POST" ||
+          !new URL(request.url()).pathname.endsWith(":generateContent")
+        ) {
+          return route.abort();
+        }
+        classifications++;
+        await route.fulfill({
+          json: { candidates: [{ content: { parts: [{ text: jan }] } }] },
+        });
+      },
+    );
+
+    // Keep the synthetic classification out of the shared Drive fixture.
+    await page.route("https://www.googleapis.com/drive/v3/files/*", (route) => {
+      if (route.request().method() === "PATCH") {
+        return route.fulfill({ json: {} });
       }
+      return route.fallback();
     });
-    await categorizeBtn.click();
 
-    await expect
-      .poll(async () => await categorizeBtn.isDisabled(), { timeout: 30000 })
-      .toBe(true);
-    await expect
-      .poll(async () => await categorizeBtn.isEnabled(), { timeout: 90000 })
-      .toBe(true);
-    expect(
-      categorizationErrors,
-      "Photo categorization logged an error",
-    ).toEqual([]);
-
+    // Force the classification path even if the file already has metadata.
+    await page
+      .getByRole("button", { name: "Re-categorize", exact: true })
+      .click();
+    const group = page.getByTestId(`group-${jan}`);
     const finalChecks = [
       {
-        description: "Categorization run completed (button enabled if present)",
+        description:
+          "The fixture is classified once and leaves the selection queue",
         check: async () => {
-          const buttonCount = await categorizeBtn.count();
-          if (buttonCount > 0) {
-            await expect(categorizeBtn).toBeEnabled();
-          } else {
-            await expect(page.locator("text=Categorizing...")).toHaveCount(0);
-          }
+          await expect(group).toBeVisible({ timeout: 30000 });
+          expect(classifications).toBe(1);
+          await expect(selectedThumbs).toHaveCount(0);
         },
       },
       {
-        description:
-          "Post-categorization view keeps photos visible (queue or grouped)",
+        description: `JAN ${jan} contains the imported photo, fully loaded`,
         check: async () => {
-          const queueCount = await selectedThumbs.count();
-          const groupCount = await categorizedGroups.count();
-          expect(queueCount + groupCount).toBeGreaterThan(0);
-        },
-      },
-      {
-        description:
-          "Chosen imported image remains fully loaded (not Loading...)",
-        check: async () => {
-          const chosenAnywhere = page.getByTestId(
-            `photo-thumbnail-${chosenPhotoId}`,
-          );
-          await expect(chosenAnywhere).toHaveCount(1);
-          await expect(chosenAnywhere).toHaveAttribute(
-            "data-photo-state",
-            "ready",
-          );
+          await expect(chosenThumb).toHaveCount(1);
+          await expect(
+            group.getByTestId(`photo-thumbnail-${chosenPhotoId}`),
+          ).toHaveAttribute("data-photo-state", "ready");
         },
       },
     ];

@@ -192,13 +192,6 @@ APIs enabled by automation:
 - `E2E_GOOGLE_PHOTOS_ALBUM_ID`
 - `E2E_GOOGLE_PROJECT_ID`
 
-Photo categorization uses Gemini. Set `E2E_GEMINI_API_KEY` in
-`.env.live.local` to use a Gemini browser key for the live Playwright build.
-Otherwise the build uses the emulator's `VITE_GOOGLE_API_KEY`.
-Use a key restricted to the Gemini API. Live requests can incur charges.
-`npm run setup:live:tokens` renews Drive and Photos access and preserves
-the Gemini key. Replace an invalid Gemini key separately.
-
 Do not commit this file.
 
 Recommended shell loading pattern:
@@ -214,6 +207,13 @@ set -a && source .env.live.local && set +a
 Live tests now use **permanent, pre-seeded fixtures** only.
 They do **not** create/seed fixture folders/albums at test start.
 If fixtures are missing or empty, startup fails fast.
+
+The photo journey imports a real Google Photos fixture and waits for its
+Drive upload. It uses Re-categorize to bypass cached classifications.
+Playwright returns a fixed JAN for the Gemini request and intercepts the
+classification metadata writes so the fixture remains unchanged. The test
+verifies that the image moves from the queue into that JAN group.
+No Gemini credential is required.
 
 Validate setup:
 
@@ -255,7 +255,6 @@ Add these secrets to CI:
 - `E2E_GOOGLE_PHOTOS_REFRESH_TOKEN`
 - `E2E_GOOGLE_DRIVE_FOLDER_ID`
 - `E2E_GOOGLE_PHOTOS_ALBUM_ID`
-- `E2E_GEMINI_API_KEY`
 
 Then run:
 
