@@ -768,9 +768,6 @@ async function main() {
       args.photosAlbumTitle,
     );
 
-    // Token refresh also rewrites this file. Preserve the live browser key.
-    const geminiKey =
-      process.env.E2E_GEMINI_API_KEY || fileEnv.E2E_GEMINI_API_KEY;
     writeEnvFile({
       E2E_GOOGLE_CLIENT_ID: clientId,
       E2E_GOOGLE_CLIENT_SECRET: clientSecret,
@@ -779,7 +776,6 @@ async function main() {
       E2E_GOOGLE_DRIVE_FOLDER_ID: driveFolderId,
       E2E_GOOGLE_PHOTOS_ALBUM_ID: photosAlbumId,
       E2E_GOOGLE_PROJECT_ID: projectId,
-      ...(geminiKey ? { E2E_GEMINI_API_KEY: geminiKey } : {}),
     });
 
     console.log(`\n✅ Bootstrap complete. Wrote ${ENV_OUTPUT_PATH}`);

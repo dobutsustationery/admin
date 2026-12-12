@@ -44,9 +44,8 @@ export default defineConfig({
       // Inject Real Google Config for the Frontend to pick up
       VITE_GOOGLE_DRIVE_CLIENT_ID: process.env.E2E_GOOGLE_CLIENT_ID || "",
       VITE_GOOGLE_DRIVE_FOLDER_ID: process.env.E2E_GOOGLE_DRIVE_FOLDER_ID || "",
-      ...(process.env.E2E_GEMINI_API_KEY
-        ? { VITE_GOOGLE_API_KEY: process.env.E2E_GEMINI_API_KEY }
-        : {}),
+      // The photo journey intercepts Gemini in Playwright.
+      VITE_GOOGLE_API_KEY: "mock-gemini-key",
       // Ensure we have correct scopes
       VITE_GOOGLE_DRIVE_SCOPES: "https://www.googleapis.com/auth/drive.file",
       VITE_ENABLE_TEST_HOOKS: "true",

@@ -15,7 +15,6 @@
 ![Post Categorization State](screenshots/001-post-categorization-state.png)
 
 **Programmatic Verification:**
-- [ ] Categorization run completed (button enabled if present)
-- [ ] Post-categorization view keeps photos visible (queue or grouped)
-- [ ] Chosen imported image remains fully loaded (not Loading...)
+- [ ] The fixture is classified once and leaves the selection queue
+- [ ] JAN 4901234567894 contains the imported photo, fully loaded
 
