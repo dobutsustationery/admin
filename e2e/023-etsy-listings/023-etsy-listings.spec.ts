@@ -1,4 +1,5 @@
 import { test, expect } from "../fixtures/queued-requests";
+import { waitForAppReady } from "../helpers/loading-helper";
 import { initializeApp, getApps } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 
@@ -261,6 +262,7 @@ test("Shopify quantity category submits inventory-only changes", async ({
 }) => {
   test.setTimeout(60000);
   await page.goto("/shopify-listings");
+  await waitForAppReady(page);
   await expect(
     page.getByRole("heading", { name: "Shopify Listings", exact: true }),
   ).toBeVisible();
@@ -333,10 +335,14 @@ test("Shopify quantity category submits inventory-only changes", async ({
       },
     });
   });
+  await page.getByRole("button", { name: /^Quantity\s+1$/i }).click();
   const section = page.locator("details.issue-section").filter({
     has: page.locator("summary strong", { hasText: "Inventory Quantity" }),
   });
   await section.locator("summary").click();
+  await expect(
+    section.getByRole("link", { name: "test-shopify-stock-only", exact: true }),
+  ).toBeVisible();
   await section
     .getByRole("button", { name: "Sync all (1)", exact: true })
     .click();

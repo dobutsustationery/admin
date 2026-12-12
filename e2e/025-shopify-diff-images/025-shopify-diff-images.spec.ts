@@ -1,4 +1,5 @@
 import { test, expect } from "../fixtures/queued-requests";
+import { waitForAppReady } from "../helpers/loading-helper";
 import { resolve } from "node:path";
 
 test("Shopify image differences preview Drive and actual Shopify copies on hover", async ({
@@ -19,6 +20,7 @@ test("Shopify image differences preview Drive and actual Shopify copies on hover
     );
   }
   await page.goto("/shopify-listings/diff?handle=test-image-diff");
+  await waitForAppReady(page);
   await expect(
     page.getByRole("heading", { name: "Shopify Diff", exact: true }),
   ).toBeVisible();
@@ -147,6 +149,7 @@ test("Shopify image differences preview Drive and actual Shopify copies on hover
     fullPage: true,
   });
   await page.getByRole("link", { name: "← Back to Shopify Listings" }).click();
+  await page.getByRole("button", { name: /^Variant Image\s+1$/i }).click();
   const section = page.locator("details.issue-section").filter({
     has: page.locator("summary strong", { hasText: "Variant Image" }),
   });
