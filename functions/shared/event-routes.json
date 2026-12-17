@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "amazon_legacy": [
+    "amazonAudit/chunk", "amazonAudit/response", "amazonAudit/unchanged",
+    "amazonAudit/pricing", "amazonAudit/marketplaces", "amazonAudit/job",
+    "amazonAudit/marketplaceJob", "amazonAudit/compliance", "amazonPrepare/job",
+    "amazonCatalog/begin_probe", "amazonCatalog/apply_probe_chunk", "amazonCatalog/complete_probe", "amazonCatalog/fail_probe",
+    "amazonCatalog/begin_listing_write", "amazonCatalog/apply_listing_write_result", "amazonCatalog/complete_listing_write", "amazonCatalog/fail_listing_write",
+    "amazonCatalog/begin_product_type_discovery", "amazonCatalog/apply_product_type_discovery_result", "amazonCatalog/complete_product_type_discovery", "amazonCatalog/fail_product_type_discovery",
+    "amazonCatalog/begin_listing_restrictions", "amazonCatalog/apply_listing_restrictions_result", "amazonCatalog/complete_listing_restrictions", "amazonCatalog/fail_listing_restrictions",
+    "amazonCatalog/reset_state"
+  ],
+  "shopify": ["shopifyCatalog/begin_sync", "shopifyCatalog/apply_sync_chunk", "shopifyCatalog/complete_sync", "shopifyCatalog/fail_sync", "shopifyCatalog/reset_state"],
+  "diagnostics": ["shopify_api_log"]
+}

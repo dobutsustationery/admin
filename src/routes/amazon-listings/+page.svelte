@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { businessCollection } from "$lib/stream-config";
   import AmazonSyncDashboard from "$lib/components/AmazonSyncDashboard.svelte";
   import { onMount, onDestroy, tick } from "svelte";
   import ImageThumbnail from "$lib/components/ImageThumbnail.svelte";
@@ -298,7 +299,7 @@
     );
   }
   async function fact(type: string, payload: any) {
-    await addDoc(collection(firestore, "broadcast"), {
+    await addDoc(collection(firestore, businessCollection()), {
       type,
       payload: { sellerId: audit.sellerId, ...payload },
       creator: $user!.uid,

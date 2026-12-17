@@ -16,7 +16,7 @@
     getFolderLink,
     type DriveFile,
   } from "$lib/google-drive";
-  import { getAllCachedActions } from "$lib/action-cache";
+  import { readHistory } from "$lib/stream-history";
   import type { AnyAction } from "$lib/store";
   import {
     start_session,
@@ -320,7 +320,12 @@
 
   async function refreshHistoricalMigrationCounts() {
     try {
-      const actions = await getAllCachedActions();
+      const actions = await readHistory(
+        firestore,
+        ["business", "business_inert"],
+        undefined,
+        "photos/shopify_cdn_uploaded",
+      );
       historicalShopifyUploadActionsCount = actions.filter(
         (a: any) => a?.type === "photos/shopify_cdn_uploaded",
       ).length;

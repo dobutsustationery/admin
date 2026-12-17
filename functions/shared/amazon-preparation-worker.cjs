@@ -1,3 +1,4 @@
+const streams = require("./event-streams.cjs");
 // Reviewed direct product creation, plus preview/publication for offer updates.
 const { createHash, randomUUID } = require("node:crypto");
 const {
@@ -240,8 +241,7 @@ function createWorker({
       directCreate: !!j.directCreate,
       ...(j.syncMode ? { syncMode: true } : {}),
     };
-    tx.set(
-      db.collection("broadcast").doc(`amazon-prepare-${id}-${j.revision}`),
+    streams.append(tx, db, `amazon-prepare-${id}-${j.revision}`,
       {
         type: "amazonPrepare/job",
         payload,

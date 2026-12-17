@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { businessCollection } from "$lib/stream-config";
   import productTypes from "$lib/amazon-product-types.json";
   import { store } from "$lib/store";
   import { user } from "$lib/user-store";
@@ -45,7 +46,7 @@
       if (pricing) {
         if (!(Number(rate) > 0) || !Number.isFinite(Number(rate)))
           throw Error("Enter a positive exchange rate.");
-        batch.set(doc(collection(firestore, "broadcast")), {
+        batch.set(doc(collection(firestore, businessCollection())), {
           type: "amazonPrepare/policy",
           payload: { sellerId: seller, gbpPerEur: String(rate) },
           creator: $user.uid,
@@ -62,7 +63,7 @@
           throw Error(
             `Choose an Amazon product type for ${row.category || "Uncategorized"}.`,
           );
-        batch.set(doc(collection(firestore, "broadcast")), {
+        batch.set(doc(collection(firestore, businessCollection())), {
           type: "amazonPrepare/categoryMapping",
           payload: { sellerId: seller, category: row.category, mapping },
           creator: $user.uid,

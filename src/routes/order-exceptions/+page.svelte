@@ -13,9 +13,9 @@
     type StockOrderMeta,
   } from "$lib/inventory";
   import { makeInventoryItemKey } from "$lib/sku";
-  import { getAllCachedActions } from "$lib/action-cache";
+  import { readHistory } from "$lib/stream-history";
   import { rootReducer } from "$lib/root-reducer";
-  import { toTimestampMs } from "$lib/timestamped-action";
+  import { compareEvents } from "$lib/event-streams";
   import { set_stock_order_scan_batch_audit } from "$lib/ui-slice";
   import {
     buildStockOrderScannerAudit,
@@ -513,32 +513,17 @@
       ? matchRows.length
       : matchRows.filter((row) => rowHasKind(row, kind)).length;
   }
-  function actionTimestampSortKey(action: any): number {
-    const ms =
-      toTimestampMs(action?.timestamp) ??
-      (typeof action?._timestamp_millis === "number"
-        ? action._timestamp_millis
-        : typeof action?._timestamp === "number"
-          ? action._timestamp
-          : 0);
-    const nanos =
-      typeof action?.timestamp?.nanoseconds === "number"
-        ? action.timestamp.nanoseconds
-        : typeof action?.timestamp?._nanoseconds === "number"
-          ? action.timestamp._nanoseconds
-          : 0;
-    return ms + nanos / 1_000_000_000;
-  }
   async function runScanBatchAudit() {
     scanAuditLoading = true;
     scanAuditProgress = 0;
     scanAuditTotal = 0;
-    scanAuditMessage = "Loading cached broadcast actions...";
+    scanAuditMessage = "Loading business history...";
     try {
-      const actions = await getAllCachedActions();
-      const replayActions = [...actions].sort(
-        (a, b) => actionTimestampSortKey(a) - actionTimestampSortKey(b),
-      );
+      const actions = await readHistory(firestore, [
+        "business",
+        "business_inert",
+      ]);
+      const replayActions = [...actions].sort(compareEvents);
       scanAuditTotal = replayActions.length;
       scanAuditMessage = `Replaying ${scanAuditTotal.toLocaleString()} actions...`;
       await tick();
@@ -735,11 +720,11 @@
   <section>
     <h2>Scanner Batch Audit</h2>
     <p class="hint">
-      Replays cached broadcast actions and compares each stock order's rows to
-      the scanner batch window that best matches that order. Only
-      zeroed-quantity imports are audited, because normal receipt imports are
-      not expected to have a matching scan batch. This is manual because full
-      replay is intentionally expensive.
+      Replays business history and compares each stock order's rows to the
+      scanner batch window that best matches that order. Only zeroed-quantity
+      imports are audited, because normal receipt imports are not expected to
+      have a matching scan batch. This is manual because full replay is
+      intentionally expensive.
     </p>
     <button on:click={runScanBatchAudit} disabled={scanAuditLoading}>
       {scanAuditLoading ? "Running audit..." : "Run scanner batch audit"}
@@ -884,9 +869,9 @@
   <section>
     <h2>Scanner Batch Audit</h2>
     <p class="hint">
-      Replays cached broadcast actions and compares this order's rows to the
-      scanner batch window that best matches it. Only zeroed-quantity imports
-      are audited, because normal receipt imports are not expected to have a
+      Replays business history and compares this order's rows to the scanner
+      batch window that best matches it. Only zeroed-quantity imports are
+      audited, because normal receipt imports are not expected to have a
       matching scan batch.
     </p>
     <button on:click={runScanBatchAudit} disabled={scanAuditLoading}>

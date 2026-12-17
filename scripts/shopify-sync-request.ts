@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 
+import {parseLayout} from "../src/lib/stream-config";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { initializeApp, cert } from "firebase-admin/app";
@@ -86,10 +87,11 @@ async function initFirestore(firestoreEnv: string) {
 }
 
 async function replayState(db: any) {
-  const snapshot = await db.collection("broadcast").orderBy("timestamp").get();
+  const layout=parseLayout((await db.doc("event_stream_config/current").get()).data(),db.projectId);
+  const snapshot = await db.collection(layout.mode==="split"?"business":"broadcast").orderBy("timestamp").get();
   let state = rootReducer(undefined, { type: "INIT" });
   snapshot.docs.forEach((doc: any) => {
-    const action = doc.data();
+    const action = {...doc.data(),id:doc.id};
     state = rootReducer(state, action);
   });
   return state;

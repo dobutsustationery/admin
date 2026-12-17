@@ -25,6 +25,7 @@ function usage(): never {
   console.error(
     [
       "Usage:",
+      "  bun scripts/blast-radius.ts split --base <commit-ish> --head working-tree --backup <firestore-export.json>",
       "  bun scripts/blast-radius.ts capture --ref <commit-ish|working-tree> --backup <backup-dir|firestore-export.json> [--out-dir <dir>] [--label <name>] [--skip-install] [--force-install] [--frozen-install]",
       "  bun scripts/blast-radius.ts compare --base <commit-ish> --head <commit-ish|working-tree> --backup <backup-dir|firestore-export.json> [--name <run-name>] [--skip-install] [--force-install] [--frozen-install]",
       "",
@@ -316,7 +317,12 @@ async function compare(args: string[]) {
 
 const [command, ...args] = process.argv.slice(2);
 try {
-  if (command === "capture") {
+  if(command==="split"){
+    const base=argValue(args,"--base"),backup=argValue(args,"--backup");
+    if(!base||!backup||argValue(args,"--head")!=="working-tree")usage();
+    const {checkSplit}=await import("./split-check");
+    await checkSplit(base,resolveBackup(backup),runRoot);
+  } else if (command === "capture") {
     await capture(args);
   } else if (command === "compare") {
     await compare(args);

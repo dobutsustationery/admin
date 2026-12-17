@@ -15,13 +15,35 @@ service cloud.firestore {
       // Force data's creator to be uid, and data's target to be uid2.
       allow write: if uid == request.auth.uid && request.resource.data.creator == request.auth.uid && request.resource.data.target == uid2;
     }
-    match /broadcast/{action} {
-      // Immutable event log: create-only, and creator must match authed user
-      allow create: if request.auth != null && request.resource.data.creator == request.auth.uid
+    match /event_stream_config/current {
+      allow read: if request.auth != null;
+    }
+    function streamMode() {
+      let config = /databases/$(database)/documents/event_stream_config/current;
+      return exists(config) ? get(config).data.mode : "legacy";
+    }
+    function ownedEvent() {
+      return request.auth != null && request.resource.data.creator == request.auth.uid
         && (!request.resource.data.keys().hasAny(["type"])
           || !(request.resource.data.type in ["amazonPrepare/draftDecisionChanged", "amazonPrepare/draftPricingChanged", "amazonPrepare/draftViewChanged", "amazonPrepare/draftApplied", "amazonPrepare/draftDiscarded"])
           || request.resource.data.payload.owner == request.auth.uid);
+    }
+    match /broadcast/{action} {
+      allow create: if ownedEvent() && streamMode() == "legacy";
       allow read: if request.auth != null;
+    }
+    match /business/{action} {
+      allow create: if ownedEvent() && streamMode() == "split"
+        && request.resource.data.timestamp == request.time
+        && request.resource.data.type is string
+        && !request.resource.data.type.matches("(@@.*|HYDRATE|shopify_api_log|shopifyCatalog/.*|amazonCatalog/.*|amazonPrepare/job)")
+        && (!request.resource.data.type.matches("amazonAudit/.*")
+          || request.resource.data.type in ["amazonAudit/map", "amazonAudit/imageBaselines"]);
+      allow read: if request.auth != null && streamMode() == "split";
+    }
+    match /{stream}/{action} {
+      allow read: if stream in ["business_inert", "amazon_legacy", "shopify", "shopify_inert", "diagnostics"]
+        && request.auth != null && streamMode() == "split";
     }
     match /sync/{action} {
       // Sync event log: client may only create whitelisted response events.

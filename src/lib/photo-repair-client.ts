@@ -1,3 +1,4 @@
+import { businessCollection } from "./stream-config";
 import {
   stockedPhotoTasks,
   taskAssessment,
@@ -47,7 +48,7 @@ function uid() {
   return uid;
 }
 export async function repairEvent(type: string, payload: any, eventId = id()) {
-  await setDoc(doc(firestore, "broadcast", eventId), {
+  await setDoc(doc(firestore, businessCollection(), eventId), {
     type: `photoRepair/${type}`,
     payload,
     creator: uid(),
@@ -286,7 +287,7 @@ async function queuePhoto(
     createdAtMs: Date.now(),
     timestamp: serverTimestamp(),
   });
-  batch.set(doc(firestore, "broadcast", `${requestId}-requested`), {
+  batch.set(doc(firestore, businessCollection(), `${requestId}-requested`), {
     type: `photoRepair/${eventTypeName}`,
     payload: eventPayload,
     creator: uid(),
@@ -509,7 +510,7 @@ export async function publishRepair(approvalId: string, retry = false) {
     };
     const batch = writeBatch(firestore);
     batch.set(doc(firestore, "request_shopify_sync", requestId), request);
-    batch.set(doc(firestore, "broadcast", `${requestId}-requested`), {
+    batch.set(doc(firestore, businessCollection(), `${requestId}-requested`), {
       type: "photoRepair/publicationRequested",
       payload: { publicationId, handle, approvalIds: [approvalId], requestId },
       creator: uid(),
@@ -545,7 +546,7 @@ export async function saveManualRepair(
     ],
     ["stepRequested", { attemptId, stepIndex: 0, requestId }],
   ] as const) {
-    batch.set(doc(firestore, "broadcast", id()), {
+    batch.set(doc(firestore, businessCollection(), id()), {
       type: `photoRepair/${type}`,
       payload,
       creator: uid(),

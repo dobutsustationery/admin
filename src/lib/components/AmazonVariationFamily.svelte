@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { businessCollection } from "$lib/stream-config";
   import { browser } from "$app/environment";
   import {
     collection,
@@ -286,7 +287,7 @@
           [familyDecisionKey(handle), choices],
           ...familyRows.map((r) => [r.row.key, children[r.row.key] || {}]),
         ] as [string, PreparationDecision][]) {
-          batch.set(doc(collection(firestore, "broadcast")), {
+          batch.set(doc(collection(firestore, businessCollection())), {
             type: "amazonPrepare/decision",
             creator: owner,
             timestamp: serverTimestamp(),
