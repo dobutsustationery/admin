@@ -219,3 +219,22 @@ describe("incremental snapshot cache", () => {
     ).toEqual(snapshotState(b));
   });
 });
+
+it("isolates cursors and rejects older saves across tabs even one nanosecond apart", async () => {
+  const scope = "project:cutover:business";
+  const first = cache.createActionCache(scope),
+    other = cache.createActionCache(scope);
+  const channel = cache.createActionCache("project:cutover:amazon_legacy");
+  const event = (id: string, nanoseconds: number) => ({
+    id,
+    timestamp: { seconds: 1790000000, nanoseconds },
+  });
+  await first.saveSnapshot({ value: 1 }, event("z", 10));
+  await other.loadSnapshot();
+  await first.saveSnapshot({ value: 2 }, event("A", 11));
+  await other.saveSnapshot({ value: 3 }, event("z", 10));
+  await channel.saveSnapshot({ value: 4 }, event("a", 99));
+  expect((await first.loadSnapshot())?.state.value).toBe(2);
+  expect((await other.loadSnapshot())?.lastAction.id).toBe("A");
+  expect((await channel.loadSnapshot())?.state.value).toBe(4);
+});

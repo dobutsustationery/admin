@@ -19,7 +19,10 @@ initializeApp();
 setGlobalOptions({ maxInstances: 10 });
 
 const db = getFirestore();
-const BROADCAST_COLLECTION = "broadcast";
+const streams = require("./shared/event-streams.cjs");
+const streamSchedule = streams.bindStreams(db, onSchedule);
+const streamDocument = streams.bindStreams(db, onDocumentCreated);
+const streamRequest = streams.bindStreams(db, onRequest);
 const SYNC_COLLECTION = "sync";
 const SHOPIFY_REQUEST_COLLECTION = "request_shopify_sync";
 const SHOPIFY_LISTING_AUDIT_REQUEST_COLLECTION =
@@ -973,12 +976,12 @@ async function writeBroadcastAction({ action, creator, atMs }) {
     ...action,
     creator,
   };
-  if (atMs !== undefined) {
+  if (atMs !== undefined && !streams.split()) {
     data.timestamp = new Date(atMs);
   } else {
     data.timestamp = FieldValue.serverTimestamp();
   }
-  await db.collection(BROADCAST_COLLECTION).add(data);
+  await db.collection(streams.collectionFor(action.type)).add(data);
 }
 
 async function writeBroadcastActionOnce({ action, creator, documentId }) {
@@ -989,7 +992,7 @@ async function writeBroadcastActionOnce({ action, creator, documentId }) {
   };
 
   try {
-    await db.collection(BROADCAST_COLLECTION).doc(documentId).create(data);
+    if (!await streams.createBusinessOnce(db, documentId, data)) return { written: false, reason: "already_exists" };
     return { written: true };
   } catch (error) {
     const code = error?.code || error?.status;
@@ -1118,7 +1121,7 @@ async function refreshGoogleToken({ refreshToken, clientId, clientSecret }) {
   return json;
 }
 
-exports.shopifySyncRequest = onDocumentCreated(
+exports.shopifySyncRequest = streamDocument(
   {
     document: `${SHOPIFY_REQUEST_COLLECTION}/{requestId}`,
     timeoutSeconds: 300,
@@ -1235,7 +1238,7 @@ exports.shopifyListingAuditRequest = onDocumentCreated(
   },
 );
 
-exports.shopifyCatalogSyncRequest = onDocumentCreated(
+exports.shopifyCatalogSyncRequest = streamDocument(
   {
     document: `${SHOPIFY_CATALOG_SYNC_REQUEST_COLLECTION}/{requestId}`,
     timeoutSeconds: 300,
@@ -1382,7 +1385,7 @@ const amazonAuditWorker =
         userAgent: config.userAgent,
       }),
   });
-exports.amazonAuditRequest = onDocumentCreated(
+exports.amazonAuditRequest = streamDocument(
   {
     document: "request_amazon_audit/{requestId}",
     timeoutSeconds: 300,
@@ -1409,7 +1412,7 @@ exports.amazonAuditRequest = onDocumentCreated(
     await amazonAuditWorker.tick();
   },
 );
-exports.amazonAuditReadback = onSchedule(
+exports.amazonAuditReadback = streamSchedule(
   {
     schedule: "every 1 minutes",
     timeoutSeconds: 300,
@@ -1421,7 +1424,7 @@ exports.amazonAuditReadback = onSchedule(
 );
 
 // Keep EU enforcement visible even when the UK source offer has not changed.
-exports.amazonEuropeanCatalogueRefresh = onSchedule({schedule: "every 24 hours", timeoutSeconds: 300, memory: "512MiB", maxInstances: 1, concurrency: 1}, async () => {
+exports.amazonEuropeanCatalogueRefresh = streamSchedule({schedule: "every 24 hours", timeoutSeconds: 300, memory: "512MiB", maxInstances: 1, concurrency: 1}, async () => {
   const requestId = `europe-${Math.floor(Date.now() / 86400000)}`;
   const data = {creator: "amazon-scheduled-audit", marketplaceId: "A1F83G8C2ARO7P", scope: "europe", mode: "catalogue", skus: []};
   const ref = db.collection("request_amazon_audit").doc(requestId);
@@ -1436,7 +1439,7 @@ const amazonComplianceWorker = require("./shared/amazon-compliance-worker.cjs").
   write: ({config, accessToken, sku, body}) => amazonSpApiPut({endpoint: config.endpoint, path: `/listings/2021-08-01/items/${encodeURIComponent(config.sellerId)}/${encodeURIComponent(sku)}`, query: {marketplaceIds: config.marketplaceId, issueLocale: "en_GB"}, accessToken, userAgent: config.userAgent, method: "PATCH", body}),
   enqueueReadback: (...args) => amazonAuditWorker.enqueueSku(...args),
 });
-exports.amazonComplianceRequest = onDocumentCreated({document: "request_amazon_compliance/{requestId}", timeoutSeconds: 300, memory: "512MiB", maxInstances: 1, concurrency: 1, retry: true}, async (event) => {
+exports.amazonComplianceRequest = streamDocument({document: "request_amazon_compliance/{requestId}", timeoutSeconds: 300, memory: "512MiB", maxInstances: 1, concurrency: 1, retry: true}, async (event) => {
   const data = event.data?.data(); if (!data) return;
   try { require("./shared/amazon-compliance-worker.cjs").validateRequest(data); }
   catch (error) {await event.data.ref.update({error: error.message}); return;}
@@ -1444,7 +1447,7 @@ exports.amazonComplianceRequest = onDocumentCreated({document: "request_amazon_c
   catch (error) {await event.data.ref.update({error: error.message}); throw error;}
   await amazonComplianceWorker.tick();
 });
-exports.amazonComplianceReadback = onSchedule({schedule: "every 1 minutes", timeoutSeconds: 300, memory: "512MiB", maxInstances: 1, concurrency: 1}, () => amazonComplianceWorker.tick());
+exports.amazonComplianceReadback = streamSchedule({schedule: "every 1 minutes", timeoutSeconds: 300, memory: "512MiB", maxInstances: 1, concurrency: 1}, () => amazonComplianceWorker.tick());
 
 const amazonImagePreparer = require("./shared/amazon-images.cjs").createImagePreparer({
   bucket: require("firebase-admin/storage").getStorage().bucket(process.env.AMAZON_IMAGE_BUCKET || `${process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || "dobutsu-admin"}-amazon-images`),
@@ -1461,7 +1464,7 @@ const amazonPreparationWorker = require("./shared/amazon-preparation-worker.cjs"
   enqueueReadback: (id, creator, sku, expected) => amazonAuditWorker.enqueueSku(`prepare:${id}`, creator, sku, expected),
   prepareImages: amazonImagePreparer,
 });
-exports.amazonPreparationRequest = onDocumentCreated({
+exports.amazonPreparationRequest = streamDocument({
   document: "request_amazon_prepare/{requestId}", timeoutSeconds: 300, memory: "512MiB", maxInstances: 1, concurrency: 1, retry: true,
 }, async (event) => {
   const data = event.data?.data();
@@ -1472,23 +1475,23 @@ exports.amazonPreparationRequest = onDocumentCreated({
   catch (error) { await event.data.ref.update({ error: error.message }); throw error; }
   await amazonPreparationWorker.tick();
 });
-exports.amazonPreparationWorker = onSchedule({
+exports.amazonPreparationWorker = streamSchedule({
   schedule: "every 1 minutes", timeoutSeconds: 300, memory: "512MiB", maxInstances: 1, concurrency: 1,
 }, () => amazonPreparationWorker.tick());
 
 const catalogScan = require("./shared/amazon-catalog-scan.cjs");
 const amazonCatalogScanner = catalogScan.createWorker({db,getConfig:getAmazonConfig,getToken:fetchAmazonLwaAccessToken,
- loadHistory:async()=>{const history=await db.collection("broadcast").where("type","==","amazonCatalog/apply_probe_chunk").get();return history.docs.flatMap(d=>d.data().payload?.responses||[]);},
+ loadHistory:async()=>{const history=await db.collection(streams.collectionFor("amazonCatalog/apply_probe_chunk")).where("type","==","amazonCatalog/apply_probe_chunk").get();return history.docs.flatMap(d=>d.data().payload?.responses||[]);},
  search: args => searchAmazonCatalogByJan({...args,identifiersType:"JAN",includedData:["summaries","identifiers","images","productTypes"],locale:"en_GB"})});
-exports.amazonCatalogScanRequest = onDocumentCreated({document:"request_amazon_catalog_scan/{requestId}",timeoutSeconds:120,memory:"512MiB",maxInstances:1,concurrency:1,retry:true},async event=>{
+exports.amazonCatalogScanRequest = streamDocument({document:"request_amazon_catalog_scan/{requestId}",timeoutSeconds:120,memory:"512MiB",maxInstances:1,concurrency:1,retry:true},async event=>{
  const data=event.data?.data();if(!data)return;
  try { catalogScan.validate(data); } catch(e) { await event.data.ref.update({error:e.message});return; }
  try {await amazonCatalogScanner.enqueue(event.params.requestId,data);} catch(e){await event.data.ref.update({error:e.message});throw e;}
  await amazonCatalogScanner.tick();
 });
-exports.amazonCatalogScanWorker = onSchedule({schedule:"every 1 minutes",timeoutSeconds:120,memory:"512MiB",maxInstances:1,concurrency:1},()=>amazonCatalogScanner.tick());
+exports.amazonCatalogScanWorker = streamSchedule({schedule:"every 1 minutes",timeoutSeconds:120,memory:"512MiB",maxInstances:1,concurrency:1},()=>amazonCatalogScanner.tick());
 
-exports.amazonCatalogProbeRequest = onDocumentCreated(
+exports.amazonCatalogProbeRequest = streamDocument(
   {
     document: `${AMAZON_CATALOG_PROBE_REQUEST_COLLECTION}/{requestId}`,
     timeoutSeconds: 300,
@@ -1818,7 +1821,7 @@ exports.amazonCatalogProbeRequest = onDocumentCreated(
   },
 );
 
-exports.amazonProductTypeDiscoveryRequest = onDocumentCreated(
+exports.amazonProductTypeDiscoveryRequest = streamDocument(
   {
     document: `${AMAZON_PRODUCT_TYPE_DISCOVERY_REQUEST_COLLECTION}/{requestId}`,
     timeoutSeconds: 300,
@@ -2175,7 +2178,7 @@ exports.amazonProductTypeDiscoveryRequest = onDocumentCreated(
   },
 );
 
-exports.amazonListingRestrictionsRequest = onDocumentCreated(
+exports.amazonListingRestrictionsRequest = streamDocument(
   {
     document: `${AMAZON_LISTING_RESTRICTIONS_REQUEST_COLLECTION}/{requestId}`,
     timeoutSeconds: 120,
@@ -2438,7 +2441,7 @@ exports.amazonListingRestrictionsRequest = onDocumentCreated(
   },
 );
 
-exports.amazonListingCreateRequest = onDocumentCreated(
+exports.amazonListingCreateRequest = streamDocument(
   {
     document: `${AMAZON_LISTING_CREATE_REQUEST_COLLECTION}/{requestId}`,
     timeoutSeconds: 300,
@@ -2850,7 +2853,7 @@ exports.amazonListingCreateRequest = onDocumentCreated(
   },
 );
 
-exports.photosTransferRequest = onDocumentCreated(
+exports.photosTransferRequest = streamDocument(
   {
     document: `${PHOTOS_TRANSFER_REQUEST_COLLECTION}/{requestId}`,
     timeoutSeconds: 300,
@@ -2885,7 +2888,7 @@ exports.photosTransferRequest = onDocumentCreated(
   },
 );
 
-exports.photosTransformRequest = onDocumentCreated(
+exports.photosTransformRequest = streamDocument(
   {
     document: `${PHOTOS_TRANSFORM_REQUEST_COLLECTION}/{requestId}`,
     timeoutSeconds: 300,
@@ -2920,7 +2923,7 @@ exports.photosTransformRequest = onDocumentCreated(
   },
 );
 
-exports.photosSecretResponse = onDocumentCreated(
+exports.photosSecretResponse = streamDocument(
   {
     document: `${SYNC_COLLECTION}/{requestId}`,
     timeoutSeconds: 120,
@@ -3200,7 +3203,7 @@ exports.googleAuthRequest = onDocumentCreated(
   },
 );
 
-exports.shopifyOrderWebhook = onRequest(
+exports.shopifyOrderWebhook = streamRequest(
   {
     timeoutSeconds: 30,
     memory: "512MiB",
@@ -3294,7 +3297,7 @@ exports.shopifyOrderWebhook = onRequest(
   },
 );
 
-exports.shopifyOrderReconcile = onSchedule(
+exports.shopifyOrderReconcile = streamSchedule(
   {
     schedule: "every 15 minutes",
     timeoutSeconds: 300,
@@ -3451,7 +3454,7 @@ exports.etsyListingRequest = onDocumentCreated({
   await etsyListingWorker.run(event.params.requestId, request);
 });
 
-exports.etsyOrderWebhook = onRequest(
+exports.etsyOrderWebhook = streamRequest(
   {
     timeoutSeconds: 30,
     memory: "512MiB",
@@ -3541,7 +3544,7 @@ exports.etsyOrderWebhook = onRequest(
   },
 );
 
-exports.etsyOrderReconcile = onSchedule(
+exports.etsyOrderReconcile = streamSchedule(
   {
     schedule: "every 15 minutes",
     timeoutSeconds: 300,
@@ -3677,7 +3680,7 @@ const amazonOrders = require("./shared/amazon-order-logic.cjs").createWorker({
     };
   },
 });
-exports.amazonOrderNotifications = onSchedule(
+exports.amazonOrderNotifications = streamSchedule(
   {
     schedule: "every 1 minutes",
     timeoutSeconds: 240,
@@ -3687,7 +3690,7 @@ exports.amazonOrderNotifications = onSchedule(
   },
   () => amazonOrders.notifications(),
 );
-exports.amazonOrderReconcile = onSchedule(
+exports.amazonOrderReconcile = streamSchedule(
   {
     schedule: "every 5 minutes",
     timeoutSeconds: 300,
@@ -3697,7 +3700,7 @@ exports.amazonOrderReconcile = onSchedule(
   },
   () => amazonOrders.reconcile(),
 );
-exports.amazonOrderRefreshRequest = onDocumentCreated(
+exports.amazonOrderRefreshRequest = streamDocument(
   {
     document: "request_amazon_orders/{requestId}",
     timeoutSeconds: 300,

@@ -1,6 +1,6 @@
 # Event Sourcing Design & Refactor
 
-> **Status: Partially Implemented** - The event sourcing pattern with broadcast actions is fully implemented. The "Facts vs. Intent" philosophy is documented in [ACTION_AUDIT.md](ACTION_AUDIT.md), which identifies remaining refactoring work needed to eliminate "Red" actions.
+> **Historical design.** See [Event sourcing architecture](../../EVENT_SOURCING_ARCHITECTURE.md) for the implemented storage model, recorded events and replay costs. [ACTION_AUDIT.md](ACTION_AUDIT.md) describes the original classification of actions.
 
 ## Core Philosophy: "Facts vs. Intent" + "Root Action Composition"
 

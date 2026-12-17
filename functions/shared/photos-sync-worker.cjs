@@ -1,3 +1,4 @@
+const streams = require("./event-streams.cjs");
 const { FieldValue } = require("firebase-admin/firestore");
 const {
   DERIVATION_KEY_PROPERTY,
@@ -101,14 +102,11 @@ async function createIdempotentEvent(
 
 async function createIdempotentBroadcastAction(db, deterministicId, action) {
   try {
-    await db
-      .collection("broadcast")
-      .doc(deterministicId)
-      .create({
+    const written = await streams.createBusinessOnce(db, deterministicId, {
         ...action,
         timestamp: FieldValue.serverTimestamp(),
       });
-    return { created: true };
+    return { created: written };
   } catch (error) {
     const code = error?.code || error?.status;
     const msg = String(error?.message || "");

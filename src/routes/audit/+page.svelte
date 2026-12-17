@@ -1,15 +1,8 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { firestore } from "$lib/firebase";
-  import {
-    collection,
-    query,
-    orderBy,
-    limit,
-    where,
-    getDocs,
-    Timestamp,
-  } from "firebase/firestore";
+  import { readHistory } from "$lib/stream-history";
+  import { compareEvents } from "$lib/event-streams";
   import {
     getDateRange,
     shiftDateRange,
@@ -18,7 +11,7 @@
   } from "$lib/audit-helpers";
   import { format } from "date-fns";
   import { ChevronLeft, ChevronRight, Search, Download } from "lucide-svelte";
-  import { getAllCachedActions } from "$lib/action-cache";
+
   import { rootReducer } from "$lib/root-reducer";
 
   let actions: any[] = [];
@@ -55,21 +48,8 @@
     replayTotal = 0;
     try {
       if (viewMode === "search") {
-        // Use local IndexedDB cache for search
-        const cached = await getAllCachedActions();
-
-        // DRY RUN REPLAY TO CAPTURE EPHEMERAL ACTIONS
-        // Sort Ascending for Replay
-        cached.sort((a, b) => {
-          const tA =
-            a.timestamp?.seconds ||
-            (typeof a.timestamp === "number" ? a.timestamp : 0);
-          const tB =
-            b.timestamp?.seconds ||
-            (typeof b.timestamp === "number" ? b.timestamp : 0);
-          return tA - tB;
-        });
-
+        const cached = await readHistory(firestore);
+        cached.sort(compareEvents);
         let state = rootReducer(undefined, { type: "@@INIT" });
         const parentToChildren = new Map<string, any[]>();
         replayTotal = cached.length;
@@ -121,36 +101,18 @@
               displayTime: format(d, "yyyy-MM-dd"),
             };
           })
-          .sort((a, b) => {
-            const tA =
-              a.timestamp?.seconds ||
-              (typeof a.timestamp === "number" ? a.timestamp : 0);
-            const tB =
-              b.timestamp?.seconds ||
-              (typeof b.timestamp === "number" ? b.timestamp : 0);
-            return tB - tA;
-          });
-
+          .reverse();
         applySearchFilter();
       } else {
-        const broadcasts = collection(firestore, "broadcast");
-        const q = query(
-          broadcasts,
-          orderBy("timestamp", "desc"),
-          where("timestamp", ">=", Timestamp.fromDate(dateRange.start)),
-          where("timestamp", "<=", Timestamp.fromDate(dateRange.end)),
-          limit(50),
-        );
-
-        const querySnapshot = await getDocs(q);
-        actions = querySnapshot.docs.map((doc) => ({
-          id: doc.id,
-          ...doc.data(),
-          // Helper to format timestamp for display
-          displayTime: doc.data().timestamp?.toDate()
-            ? format(doc.data().timestamp.toDate(), "yyyy-MM-dd")
-            : "Unknown",
-        }));
+        actions = (await readHistory(firestore, undefined, dateRange))
+          .reverse()
+          .map(({ id, ...a }) => ({
+            id,
+            ...a,
+            displayTime: a.timestamp?.toDate
+              ? format(a.timestamp.toDate(), "yyyy-MM-dd")
+              : "Unknown",
+          }));
         recomputeKeyAuditSnapshot(actions);
       }
     } catch (e) {
@@ -160,25 +122,9 @@
     }
   }
 
-  function toTimestampKey(item: any): number {
-    if (item?.timestamp?.seconds) {
-      const nanos = item.timestamp.nanoseconds || 0;
-      return item.timestamp.seconds * 1_000_000_000 + nanos;
-    }
-    if (typeof item?.timestamp === "number") {
-      return item.timestamp * 1_000_000_000;
-    }
-    if (item?.timestamp?.toDate) {
-      return item.timestamp.toDate().getTime() * 1_000_000_000;
-    }
-    return 0;
-  }
-
   function recomputeKeyAuditSnapshot(sourceActions: any[]) {
     try {
-      const replayActions = [...(sourceActions || [])].sort(
-        (a, b) => toTimestampKey(a) - toTimestampKey(b),
-      );
+      const replayActions = [...(sourceActions || [])].sort(compareEvents);
       let state = rootReducer(undefined, { type: "@@INIT" });
       replayActions.forEach((action) => {
         state = rootReducer(state, action, () => {});
@@ -266,7 +212,7 @@
     }
 
     // Sort Ascending for Replay (Oldest First), with nanos for deterministic order
-    exportable.sort((a, b) => toTimestampKey(a) - toTimestampKey(b));
+    exportable.sort(compareEvents);
 
     const jsonl = exportable.map((a) => JSON.stringify(a)).join("\n");
     const blob = new Blob([jsonl], { type: "application/x-jsonlines" });

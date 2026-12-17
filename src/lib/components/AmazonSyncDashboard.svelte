@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { businessCollection, eventCollection } from "$lib/stream-config";
   import { page } from "$app/stores";
   import { onDestroy, tick } from "svelte";
   import {
@@ -85,7 +86,7 @@
     if (!store.getState().amazonAudit?.marketplaces) {
       const facts = await getDocs(
         query(
-          collection(firestore, "broadcast"),
+          collection(firestore, eventCollection("amazonAudit/marketplaces")),
           where("type", "in", [
             "amazonAudit/marketplaces",
             "amazonAudit/marketplaceJob",
@@ -101,7 +102,7 @@
     if (!$viewState.amazonAudit?.pricing) {
       const facts = await getDocs(
         query(
-          collection(firestore, "broadcast"),
+          collection(firestore, eventCollection("amazonAudit/pricing")),
           where("type", "==", "amazonAudit/pricing"),
         ),
       );
@@ -109,7 +110,7 @@
     }
     const ref = doc(
       firestore,
-      "broadcast",
+      businessCollection(),
       `amazon-image-baseline-v1-${seller}`,
     );
     const baseline = await getDoc(ref);

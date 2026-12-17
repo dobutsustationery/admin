@@ -1,3 +1,4 @@
+const streams = require("./event-streams.cjs");
 const { FieldValue } = require("firebase-admin/firestore");
 const core = require("./shopify-sync-core.cjs");
 
@@ -59,7 +60,7 @@ async function createIdempotentEvent(db, deterministicId, event, options) {
 }
 
 async function writeBroadcastApiLog(db, creator, payload) {
-  await db.collection("broadcast").add({
+  await db.collection(streams.collectionFor("shopify_api_log")).add({
     type: "shopify_api_log",
     payload: {
       ...payload,
@@ -209,7 +210,7 @@ async function appendFinalEvent(db, params) {
               }),
         },
       },
-      { collectionName: "broadcast" },
+      { collectionName: streams.collectionFor("photoRepair/publicationFinished") },
     );
   }
 }

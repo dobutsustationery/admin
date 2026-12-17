@@ -160,6 +160,8 @@ interface OrderInfo {
 
 ### Firestore Collections
 
+The list below covers the original collections. See [Event sourcing architecture](../../EVENT_SOURCING_ARCHITECTURE.md#where-the-collections-have-drifted) for how the collections are used today and where they diverge from the design.
+
 1. **`broadcast`**: Action log for state synchronization
    - Fields: type, payload, timestamp, creator
 2. **`dobutsu`**: Order and payment data

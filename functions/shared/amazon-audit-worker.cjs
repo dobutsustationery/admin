@@ -1,3 +1,4 @@
+const streams = require("./event-streams.cjs");
 // Read-only, restartable Amazon catalogue audit. Operational jobs carry cursors;
 // raw API bytes and operator intent are the durable replay inputs.
 const { createHash, randomUUID } = require("node:crypto");
@@ -140,7 +141,7 @@ function addEvent(batch, db, id, type, payload, at) {
     type === "amazonAudit/job" && payload.marketplaceId !== UK
       ? "amazonAudit/marketplaceJob"
       : type;
-  batch.set(db.collection("broadcast").doc(`amazon-audit-${digest(id)}`), {
+  streams.append(batch, db, `amazon-audit-${digest(id)}`, {
     type: recordedType,
     payload,
     creator: "amazon-audit-function",

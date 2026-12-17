@@ -1,3 +1,4 @@
+import { eventCollection } from "./stream-config";
 import type { AnyAction } from "@reduxjs/toolkit";
 import {
   addDoc,
@@ -147,7 +148,7 @@ export async function broadcast(fs: Firestore, uid: string, action: AnyAction) {
     );
     return;
   }
-  const broadcasts = collection(fs, "broadcast");
+  const broadcasts = collection(fs, eventCollection(action.type));
   const cleanAction = stripUndefined(action);
 
   const payloadSize = new TextEncoder().encode(

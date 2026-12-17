@@ -1,3 +1,4 @@
+const streams = require("./event-streams.cjs");
 // GPSR updates are partial, marketplace-scoped edits of existing seller offers.
 const { createHash, randomUUID } = require("node:crypto");
 const markets = require("./amazon-marketplaces.json");
@@ -122,8 +123,7 @@ function createWorker({
   now = Date.now,
 }) {
   function record(tx, id, job) {
-    tx.set(
-      db.collection("broadcast").doc(`amazon-compliance-${id}-${job.revision}`),
+    streams.append(tx, db, `amazon-compliance-${id}-${job.revision}`,
       {
         type: "amazonAudit/compliance",
         payload: { id, ...job },

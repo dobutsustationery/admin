@@ -10,6 +10,7 @@
   import {
     collection,
     getDocs,
+    getDocFromServer,
     where,
     doc,
     limit,
@@ -60,9 +61,83 @@
   } from "$lib/google-drive";
   import AuthRefreshBanner from "$lib/components/AuthRefreshBanner.svelte";
 
-  // Start hydration immediately
-  const hydrationPromise =
-    typeof window !== "undefined" ? hydrate() : Promise.resolve();
+  import { page } from "$app/stores";
+  import { loadChannel, requiredChannels } from "$lib/channel-loader";
+  import { listenStream } from "$lib/stream-listener";
+  import { parseLayout, useLayout, splitEnabled } from "$lib/stream-config";
+  import { compareEvents, type ChannelStream } from "$lib/event-streams";
+  import { cacheActions } from "$lib/action-cache";
+  let setup: Promise<void> | undefined, stopConfig: Unsubscribe | undefined;
+  let split = false;
+  let session = 0;
+  let active = new Map<ChannelStream, AbortController>();
+  let loaded = new Set<ChannelStream>();
+  let failures: Partial<Record<ChannelStream, string>> = {};
+  async function configure() {
+    const config = doc(firestore, "event_stream_config", "current");
+    const project = firestore.app.options.projectId || "";
+    const layout = parseLayout(
+      (await getDocFromServer(config)).data(),
+      project,
+    );
+    useLayout(layout);
+    split = splitEnabled();
+    await hydrate(async (cursor) => {
+      const old = await getDocFromServer(
+        doc(firestore, "broadcast", cursor.id),
+      );
+      return (
+        old.exists() &&
+        compareEvents(cursor, {
+          id: old.id,
+          timestamp: old.data().timestamp,
+        }) === 0
+      );
+    });
+    stopConfig = onSnapshot(
+      config,
+      (snap) => {
+        if (
+          !snap.metadata.fromCache &&
+          (snap.data()?.mode ?? "legacy") !== layout.mode
+        )
+          window.location.reload();
+        else if (
+          layout.mode === "split" &&
+          !snap.metadata.fromCache &&
+          snap.data()?.generation !== layout.generation
+        )
+          window.location.reload();
+      },
+      (error) => console.error("Event configuration", error),
+    );
+  }
+  function ensureChannel(channel: ChannelStream) {
+    if (active.has(channel)) return;
+    const controller = new AbortController();
+    active.set(channel, controller);
+    const fail = (e: Error) => {
+      if (controller.signal.aborted) return;
+      controller.abort();
+      failures = { ...failures, [channel]: e.message };
+      loaded.delete(channel);
+      loaded = new Set(loaded);
+    };
+    loadChannel(
+      firestore,
+      channel,
+      controller.signal,
+      () => {
+        if (!controller.signal.aborted) loaded = new Set([...loaded, channel]);
+      },
+      fail,
+    ).catch(fail);
+  }
+  $: needed = split ? requiredChannels($page.url.pathname) : [];
+  $: if (split && $initialSyncReady && me.signedIn)
+    for (const c of needed) ensureChannel(c);
+  $: waiting = needed.filter((c) => !loaded.has(c));
+  $: failed = waiting.find((c) => failures[c]);
 
   // Define User interface
   interface User {
@@ -127,6 +202,7 @@
   }
 
   function handleUserChange(firebaseUser: any) {
+    const id = ++session;
     if (firebaseUser && firebaseUser.email) {
       if (typeof window !== "undefined") {
         const checkScopes = async () => {
@@ -190,8 +266,10 @@
 
           // Proceed regardless of validity (allow fixing in UI)
           if (true) {
+            if (session !== id) return;
+            loadingState = unsubscribeBroadcast ? loadingState : "loading";
             const { uid, email, displayName, photoURL } = firebaseUser;
-            me = {
+            const signedInUser = {
               signedIn: true,
               uid,
               email,
@@ -200,9 +278,19 @@
               last: new Date().getTime(),
             };
 
-            // Wait for hydration
-            await hydrationPromise;
+            try {
+              await (setup ??= configure());
+            } catch (e: any) {
+              loadingState = "loading";
+              loadingMessage =
+                e.message ||
+                "Unable to load event configuration. Reload to retry.";
+              setup = undefined;
+              return;
+            }
+            if (session !== id) return;
 
+            me = signedInUser;
             $user = me;
 
             // Only transition to loading if we aren't already listening
@@ -228,7 +316,9 @@
             }
 
             if (!unsubscribeBroadcast) {
-              unsubscribeBroadcast = startBroadcastListener();
+              unsubscribeBroadcast = split
+                ? startBusinessListener()
+                : startBroadcastListener();
             }
             if (!unsubscribeShopifySync) {
               unsubscribeShopifySync = startShopifySyncListener();
@@ -239,6 +329,11 @@
       }
     } else {
       me = { signedIn: false };
+      initialSyncReady.set(false);
+      for (const controller of active.values()) controller.abort();
+      active.clear();
+      loaded = new Set();
+      failures = {};
       loadingState = "ready";
       setSnapshotPersistencePaused(false);
       if (unsubscribeBroadcast) {
@@ -261,6 +356,66 @@
   let loadedActionCount = 0;
   let unsubscribeBroadcast: Unsubscribe | undefined;
   let unsubscribeShopifySync: Unsubscribe | undefined;
+
+  function startBusinessListener() {
+    const recoveredFromSnapshot = !!snapshotMetadata;
+    const controller = new AbortController();
+    const { signal } = controller;
+    function failed(error: Error) {
+      if (signal.aborted) return;
+      controller.abort();
+      initialSyncReady.set(false);
+      loadingState = "loading";
+      loadingMessage = "Business history failed to load. Reload to retry.";
+      loadingDetail = error.message;
+      console.error(error);
+    }
+    listenStream(firestore, "business", {
+      signal,
+      cursor: snapshotMetadata,
+      failed,
+      pending: (count) => {
+        unsyncedActions = count;
+      },
+      progress: (n) => {
+        loadingMessage = "Loading business history…";
+        loadingDetail = n.toLocaleString() + " actions";
+      },
+      async apply(events, live) {
+        for (const event of events)
+          store.dispatch(
+            (live
+              ? event
+              : { ...event, _replaying: true }) as unknown as AnyAction,
+          );
+        await cacheActions(events);
+      },
+      async ready() {
+        store.dispatch(inventory_synced());
+        // Old snapshots may predate order support. Cold replay already
+        // contains the complete active business history.
+        if (
+          recoveredFromSnapshot &&
+          !store.getState().inventory.amazonOrdersRecovered
+        ) {
+          const q = query(
+            collection(firestore, "business"),
+            where("type", "==", "amazon_order_reconciled"),
+          );
+          const orders = await getDocs(q);
+          if (signal.aborted) return;
+          recoverAmazonOrderEvents(
+            store,
+            orders.docs.map((d) => ({ ...d.data(), id: d.id })),
+          );
+        } else if (!recoveredFromSnapshot) recoverAmazonOrderEvents(store, []);
+        initialSyncReady.set(true);
+        setSnapshotPersistencePaused(false, { flush: true });
+        loadingState = "ready";
+      },
+    }).catch(failed);
+    return () => controller.abort();
+  }
 
   function startBroadcastListener() {
     let innerUnsub: Unsubscribe | undefined;
@@ -429,6 +584,8 @@
 
     return () => {
       unsubscribe();
+      stopConfig?.();
+      for (const controller of active.values()) controller.abort();
       if (unsubscribeBroadcast) unsubscribeBroadcast();
       if (unsubscribeShopifySync) unsubscribeShopifySync();
       clearInterval(refreshInterval);
@@ -454,7 +611,23 @@
 
     <main class="main-content" class:nav-open={navigationOpen}>
       <StickyBannerContainer />
-      <slot />
+      {#if split && !$initialSyncReady}
+        <!-- Business replay owns the loading screen. -->
+      {:else if failed}
+        <p role="alert">
+          Could not load {failed === "amazon_legacy" ? "Amazon" : "Shopify"} data.
+          {failures[failed]}
+        </p>
+        <button on:click={() => window.location.reload()}>Reload</button>
+      {:else if waiting.length}
+        <p role="status">
+          Loading {waiting
+            .map((c) => (c === "amazon_legacy" ? "Amazon" : "Shopify"))
+            .join(" and ")} listings…
+        </p>
+      {:else}
+        <slot />
+      {/if}
     </main>
 
     {#if isRefreshingTokens}

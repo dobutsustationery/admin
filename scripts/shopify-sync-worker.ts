@@ -8,6 +8,7 @@ import { getFirestore } from "firebase-admin/firestore";
 
 const require = createRequire(import.meta.url);
 const core = require("../functions/shared/shopify-sync-core.cjs");
+const streams = require("../functions/shared/event-streams.cjs");
 const worker = require("../functions/shared/shopify-sync-worker.cjs");
 
 const SYNC_COLLECTION = "sync";
@@ -125,7 +126,7 @@ async function processOne(
     return;
   }
 
-  const result = await worker.processRequestEvent({
+  const result = await streams.withStreams(db,()=>worker.processRequestEvent({
     db,
     requestEventId: docId,
     requestData: {
@@ -137,7 +138,7 @@ async function processOne(
     creator: processor,
     collectionName: SYNC_COLLECTION,
     eventTypeNamespace: "shopify",
-  });
+  }));
 
   if (!result.processed) {
     console.log(`Skipped ${docId}: ${result.reason}`);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { businessCollection } from "$lib/stream-config";
   import {
     collection,
     doc,
@@ -86,7 +87,7 @@
             throw Error(
               `${amazonFactLabels[field as keyof AmazonProductFacts]} must be a positive number.`,
             );
-        batch.set(doc(collection(firestore, "broadcast")), {
+        batch.set(doc(collection(firestore, businessCollection())), {
           type: "amazonPrepare/decision",
           creator: $user.uid,
           timestamp: serverTimestamp(),

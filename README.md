@@ -7,6 +7,8 @@
 
 Administration portal for managing inventory, sales, and operations for Dobutsu Stationery - an online stationery store specializing in unique items from Japan.
 
+See [Event sourcing architecture](EVENT_SOURCING_ARCHITECTURE.md) for how clients recover state and why automated work has made replay expensive.
+
 ## Overview
 
 This is a SvelteKit-based admin application with Firebase backend providing tools for:

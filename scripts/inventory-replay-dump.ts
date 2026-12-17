@@ -261,7 +261,7 @@ function loadActions(backupPath: string): JsonObject[] {
       const diff = timestampKey(a) - timestampKey(b);
       if (diff < 0n) return -1;
       if (diff > 0n) return 1;
-      return String(a.id || "").localeCompare(String(b.id || ""));
+      return Buffer.compare(Buffer.from(a.id || ""), Buffer.from(b.id || ""));
     });
 }
 

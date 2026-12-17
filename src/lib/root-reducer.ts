@@ -1,3 +1,5 @@
+import { installChannel, reduceChannel } from "./channel-state";
+import { routeEvent } from "./event-streams";
 import {
   POOLED_LISTING_STOCK,
   availableListingStock,
@@ -706,6 +708,18 @@ export const rootReducer = (
   incomingAction: any,
   logger = logAction,
 ) => {
+  if (state) {
+    if (incomingAction.type === "@@streams/restore")
+      return installChannel(
+        state,
+        incomingAction.channel,
+        incomingAction.payload,
+      );
+    const stream = routeEvent(incomingAction.type);
+    if (stream === "diagnostics") return state;
+    if (stream !== "business")
+      return reduceChannel(state, stream, incomingAction);
+  }
   const action = normalizeTimestampedAction(incomingAction);
   const inheritTimestamp = <T extends Record<string, unknown>>(a: T) =>
     withInheritedTimestamp(a, action);

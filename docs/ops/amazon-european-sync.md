@@ -19,7 +19,10 @@ international pricing rules.
 - Refresh all stores discovers participating European marketplaces using
   `GET /sellers/v1/marketplaceParticipations`, then queues an independent
   paginated audit per store. These jobs continue when the browser closes.
-- A daily background refresh keeps enforcement information current.
+- The daily background refresh was paused in production on December 12, 2026
+  because of [event log growth](../../EVENT_SOURCING_ARCHITECTURE.md#why-growth-matters).
+  The code still declares the schedule. Check Cloud Scheduler for its current
+  status. Manual refresh remains available.
 - Store coverage shows each store's last complete audit, current progress and
   errors. Unchecked, failed and partial coverage is not a clean result.
 - Counts refer to listings. One local listing aggregates its variant SKUs and

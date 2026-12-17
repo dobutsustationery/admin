@@ -4,7 +4,9 @@ Architectural and design documents.
 
 - [Design Overview](./DESIGN_OVERVIEW.md)
 - [Order Import Design](./ORDER_IMPORT_DESIGN.md)
-- [Event Sourcing Design](./EVENT_SOURCING_DESIGN.md)
+- [Event sourcing architecture, collections and replay](../../EVENT_SOURCING_ARCHITECTURE.md)
+- [Event stream split and replay checks](./BROADCAST_SPLIT_DESIGN.md)
+- [Original event sourcing design](./EVENT_SOURCING_DESIGN.md)
 - [Listings Design](./LISTINGS_DESIGN.md)
 - [Product Import Design](./PRODUCT_IMPORT_DESIGN.md)
 - [Shopify Listing Sync Audit Design](./SHOPIFY_LISTING_SYNC_AUDIT_DESIGN.md)

@@ -2,7 +2,16 @@ import { configureStore } from "@reduxjs/toolkit";
 import { writable } from "svelte/store";
 import type { Writable } from "svelte/store";
 import { rootReducer } from "./root-reducer";
-import { saveSnapshot, loadSnapshot } from "./action-cache";
+import { saveSnapshot, loadSnapshot, streamCache } from "./action-cache";
+import {
+  businessSnapshot,
+  channelSnapshot,
+  initialChannel,
+  installChannel,
+} from "./channel-state";
+import { channels, routeEvent } from "./event-streams";
+import { splitEnabled, cacheScope } from "./stream-config";
+import { CURRENT_SCHEMA_VERSION } from "./schema-version";
 import { devtoolsMiddleware } from "./devtools-middleware";
 import { driveSyncMiddleware } from "./drive-sync-middleware";
 import { bulk_import_items } from "./inventory";
@@ -33,7 +42,9 @@ export let snapshotMetadata: SnapshotMetadata | null = null;
 let saveTimeout: any = null;
 let snapshotPersistencePaused = false;
 
-export async function hydrate() {
+export async function hydrate(
+  verifyLegacy?: (cursor: SnapshotMetadata) => Promise<boolean>,
+) {
   if (typeof window === "undefined") return;
   // Live E2E tests set this flag via addInitScript (before any page JS runs)
   // to prevent hydrating stale IndexedDB state from a previous test in the
@@ -41,9 +52,38 @@ export async function hydrate() {
   // and loadSnapshot() that caused sub-pixel layout shifts and screenshot diffs.
   if ((window as any).__SKIP_IDB_HYDRATION__) return;
   try {
-    const loaded = await loadSnapshot();
+    let loaded = await loadSnapshot();
+    if (splitEnabled() && !loaded && verifyLegacy) {
+      const old = await streamCache("").loadSnapshot();
+      if (
+        old?.state.schemaVersion === CURRENT_SCHEMA_VERSION &&
+        old.lastAction &&
+        (await verifyLegacy(old.lastAction))
+      ) {
+        for (const channel of channels) {
+          const cache = streamCache(cacheScope(channel));
+          await cache.saveSnapshot(
+            {
+              schemaVersion: CURRENT_SCHEMA_VERSION,
+              part: channelSnapshot(old.state, channel),
+            },
+            old.lastAction,
+          );
+        }
+        loaded = {
+          state: businessSnapshot(old.state),
+          lastAction: old.lastAction,
+        };
+        await saveSnapshot(loaded.state, loaded.lastAction);
+      }
+    }
     if (loaded && loaded.state) {
-      store.dispatch({ type: "HYDRATE", payload: loaded.state });
+      let payload = loaded.state;
+      if (splitEnabled()) {
+        for (const c of channels)
+          payload = installChannel(payload, c, initialChannel(c));
+      }
+      store.dispatch({ type: "HYDRATE", payload });
 
       // Schema Validation:
       // If the reducer discarded the hydration due to a schema mismatch,
@@ -67,7 +107,7 @@ export async function hydrate() {
 }
 
 function triggerSave(state: any, lastAction: SnapshotMetadata | null) {
-  const safeState = { ...state };
+  const safeState = splitEnabled() ? businessSnapshot(state) : { ...state };
   saveSnapshot(safeState, lastAction).catch((e) =>
     console.warn("Save failed", e),
   );
@@ -77,6 +117,7 @@ const persistenceMiddleware =
   (storeAPI: any) => (next: any) => (action: any) => {
     const result = next(action);
 
+    if (splitEnabled() && routeEvent(action.type) !== "business") return result;
     if (action && action.id && action.timestamp) {
       snapshotMetadata = { id: action.id, timestamp: action.timestamp };
       if (snapshotPersistencePaused) {

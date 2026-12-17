@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { businessCollection } from "$lib/stream-config";
   import {
     collection,
     doc,
@@ -102,7 +103,7 @@
           throw Error(
             "Enter a positive GBP price with at most two decimal places, or leave it blank for automatic pricing.",
           );
-        batch.set(doc(collection(firestore, "broadcast")), {
+        batch.set(doc(collection(firestore, businessCollection())), {
           type: "amazonPrepare/decision",
           payload: {
             sellerId,
@@ -117,7 +118,7 @@
           timestamp: serverTimestamp(),
         });
         if (choice.sku.trim() !== r.row.sku) {
-          batch.set(doc(collection(firestore, "broadcast")), {
+          batch.set(doc(collection(firestore, businessCollection())), {
             type: "amazonAudit/map",
             payload: {
               sellerId,

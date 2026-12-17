@@ -1,3 +1,4 @@
+import {parseLayout} from "../src/lib/stream-config";
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { rootReducer } from "../src/lib/root-reducer";
@@ -71,13 +72,14 @@ async function main() {
   const db = getFirestore(app);
   db.settings({ host, ssl: false });
 
-  console.log("Fetching actions from broadcast collection...");
+  console.log("Fetching business actions...");
+  const layout=parseLayout((await db.doc("event_stream_config/current").get()).data(),db.projectId);
   const snapshot = await db
-    .collection("broadcast")
+    .collection(layout.mode==="split"?"business":"broadcast")
     .orderBy("timestamp", "asc")
     .get();
 
-  const actions = snapshot.docs.map((doc) => doc.data());
+  const actions = snapshot.docs.map((doc) => ({...doc.data(),id:doc.id}));
   console.log(`Found ${actions.length} actions in the log.`);
 
   const shopifyActionsCount = actions.filter((a) =>

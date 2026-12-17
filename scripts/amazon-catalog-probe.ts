@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 
+import {parseLayout} from "../src/lib/stream-config";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { initializeApp, cert } from "firebase-admin/app";
@@ -16,7 +17,7 @@ import {
 
 type Args = Record<string, string | boolean | string[]>;
 
-const BROADCAST_COLLECTION = "broadcast";
+import {routeEvent} from "../src/lib/event-streams";
 const LWA_TOKEN_ENDPOINT = "https://api.amazon.com/auth/o2/token";
 const DEFAULT_INCLUDED_DATA = [
   "summaries",
@@ -256,7 +257,8 @@ function makeRawResponseRecord(params: {
 }
 
 async function writeBroadcastAction(db: any, creator: string, action: any) {
-  return db.collection(BROADCAST_COLLECTION).add({
+  const layout=parseLayout((await db.doc("event_stream_config/current").get()).data(),(db.projectId));
+  return db.collection(layout.mode==="split"?routeEvent(action.type):"broadcast").add({
     ...action,
     creator,
     timestamp: FieldValue.serverTimestamp(),
@@ -684,7 +686,7 @@ Options:
   --seller-listings           Also search seller listings by each JAN
   --listing-identifiers-type  Seller listing identifier type (default: same as --identifiers-type)
   --sku <sku>                 Fetch a seller listing directly by SKU; repeatable or comma-delimited
-  --persist-broadcast         Write replayable amazonCatalog/* actions to Firestore broadcast
+  --persist-broadcast         Write replayable amazonCatalog/* actions to the active Firestore event stream
   --firestore-env <env>       emulator | staging | production (default: emulator)
   --creator <id>              Broadcast creator when persisting (default: amazon-catalog-probe-cli)
   --locale <locale>           Optional locale for localized summaries
@@ -914,7 +916,7 @@ async function main() {
       });
       if (!rawJsonOnly) {
         console.log(
-          `Persisted ${rawRecords.length} raw Amazon response record(s) to ${firestoreEnv} ${BROADCAST_COLLECTION} with requestId ${requestId}`,
+          `Persisted ${rawRecords.length} raw Amazon response record(s) to ${firestoreEnv} with requestId ${requestId}`,
         );
       }
     }

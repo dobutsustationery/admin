@@ -1,3 +1,4 @@
+const streams = require("./event-streams.cjs");
 // Durable read-only barcode scan. The browser submits one inventory snapshot;
 // server-owned cursors, leases and cache make all later work independent of it.
 const { createHash, randomUUID } = require("node:crypto");
@@ -260,10 +261,7 @@ function createWorker({
             checkedAt: at,
             runId: ref.id,
           });
-          tx.set(
-            db
-              .collection("broadcast")
-              .doc(`amazon-scan-${hash(ref.id + ":" + jan)}`),
+          streams.append(tx, db, `amazon-scan-${hash(ref.id + ":" + jan)}`,
             {
               type: "amazonCatalog/apply_probe_chunk",
               payload: {

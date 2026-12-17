@@ -1,3 +1,4 @@
+import { businessCollection } from "./stream-config";
 import { writable } from "svelte/store";
 import {
   doc,
@@ -91,7 +92,7 @@ export function amazonDraftJournal(owner: string, seller: string) {
     const journal = createDraftJournal(localStorage, key, async (event) => {
       const ref = doc(
         firestore,
-        "broadcast",
+        businessCollection(),
         `amazon-draft-${event.payload.token}`,
       );
       if ((await getDocFromServer(ref)).exists()) return;

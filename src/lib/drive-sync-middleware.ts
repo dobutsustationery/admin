@@ -3,8 +3,9 @@ import { getStoredToken, renameFile } from "./google-drive";
 
 // Break circular dependency by avoiding GlobalState import
 export const driveSyncMiddleware: Middleware<{}, any> =
-  (storeAPI) => (next) => async (action) => {
+  (storeAPI) => (next) => (action) => {
     const result = next(action);
+    if (action._replaying) return result;
     const state = storeAPI.getState();
 
     // Sync Categorization to Drive Filename
