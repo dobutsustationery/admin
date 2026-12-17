@@ -52,10 +52,23 @@ export type RecordDoc = {
   type: string;
   fields: any;
 };
+// Firestore preserves the sign of a zero double. Plain JSON.stringify turns
+// a -0 rotation into 0 in both the replay backup and the REST commit body.
+export function stringifyEvents(value: unknown) {
+  return JSON.stringify(value, (_, v) => {
+    if (Object.is(v, -0))
+      return (JSON as JSON & { rawJSON(text: string): unknown }).rawJSON(
+        "-0.0",
+      );
+    if (typeof v === "number" && !Number.isFinite(v))
+      throw Error("Cannot export a non-finite number in a JSON replay");
+    return v;
+  });
+}
 export function fingerprint(rows: RecordDoc[]) {
   const hash = createHash("sha256");
   for (const { id, fields } of rows) {
-    const data = Buffer.from(JSON.stringify([id, canonical(fields)]));
+    const data = Buffer.from(stringifyEvents([id, canonical(fields)]));
     const length = Buffer.alloc(4);
     length.writeUInt32BE(data.length);
     hash.update(length).update(data);
@@ -112,7 +125,7 @@ export function connect(project: string) {
         Authorization: "Bearer " + token,
         "Content-Type": "application/json",
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: body ? stringifyEvents(body) : undefined,
     });
     if (!res.ok)
       throw Error("Firestore " + res.status + " on " + path.split("?")[0]);
@@ -195,7 +208,7 @@ export function connect(project: string) {
         },
         currentDocument: { exists: false },
       };
-      const size = Buffer.byteLength(JSON.stringify(write));
+      const size = Buffer.byteLength(stringifyEvents(write));
       if (writes.length >= 200 || bytes + size > 5_000_000) await flush();
       writes.push(write);
       bytes += size;
@@ -350,7 +363,7 @@ export async function exportHistory(
       },
     },
   };
-  writeFileSync(path, JSON.stringify(output), { flag: "wx", mode: 0o600 });
+  writeFileSync(path, stringifyEvents(output), { flag: "wx", mode: 0o600 });
   return { readTime: b.time, sha256: output.sha256, count: rows.length };
 }
 if (import.meta.main) {

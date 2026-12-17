@@ -19,6 +19,7 @@ import { parseLayout } from "$lib/stream-config";
 import {
   verifyCopy,
   fingerprint,
+  stringifyEvents,
   type RecordDoc,
 } from "../../scripts/event-streams";
 import routes from "../../functions/shared/event-routes.json";
@@ -40,6 +41,17 @@ const row = (id: string, nanoseconds = 0, type = "history/add"): RecordDoc => ({
 });
 const init = () => rootReducer(undefined, { type: "@@INIT" }, () => {});
 describe("split event history", () => {
+  it("preserves signed zero in Firestore writes, replay exports and digests", () => {
+    const data = { payload: { steps: [{ rotate: -0 }] } };
+    const fields = { rotate: { doubleValue: -0 } };
+    const request = { writes: [{ update: { fields } }] };
+    expect(JSON.parse(stringifyEvents(request))).toStrictEqual(request);
+    expect(JSON.parse(stringifyEvents(data))).toStrictEqual(data);
+    expect(fingerprint([{ ...row("a"), fields }])).not.toBe(
+      fingerprint([{ ...row("a"), fields: { rotate: { doubleValue: 0 } } }]),
+    );
+    expect(() => stringifyEvents({ value: NaN })).toThrow(/non-finite/);
+  });
   it("uses the same routes in concurrent worker invocations and clients", async () => {
     const business = [
       "amazon_order_reconciled",
