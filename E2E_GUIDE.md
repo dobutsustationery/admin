@@ -7,11 +7,12 @@ Every new admin page needs Playwright coverage. Review the user story and [scree
 Create one scenario per `e2e/NNN-name/` directory. Commit the spec, generated `README.md` and numbered PNGs under `screenshots/` together. The [admin fixture](e2e/fixtures/admin.ts) provides a signed-in page and a [TestStepHelper](e2e/helpers/test-step-helper.ts) named `steps`.
 
 ```ts
-import { test, expect } from "../fixtures/admin";
+import { test, expect, waitForAdmin } from "../fixtures/admin";
 
 test("Open the account", async ({ page, steps }) => {
   steps.setMetadata("Account", "As shop staff I can check my Google access.");
   await page.goto("/account");
+  await waitForAdmin(page);
   const main = page.getByRole("main");
   await steps.step("disconnected", {
     description: "Connect Google from the signed-in account",
@@ -33,7 +34,7 @@ Each step runs its DOM checks before comparing pixels and records the same check
 ## Exact comparisons
 
 - Every visual checkpoint needs a meaningful DOM assertion. Check values, names, selection, focus, disabled reasons and the resulting record or destination. Exercise failures and recovery as well as success.
-- Set a **2,000 ms maximum per condition**, including actions and screenshot comparisons. The total scenario budget is separate. Wait for the relevant UI change. Avoid sleeps, generic network-idle waits, retries and arbitrary delays.
+- Set a **2,000 ms maximum per condition**, including actions and screenshot comparisons. The total scenario budget is separate. Use `waitForAdmin(page)` after a cold start or reload to verify sign-in and history replay separately. Wait for the relevant UI change. Avoid sleeps, generic network-idle waits, retries and arbitrary delays.
 - Require zero different pixels and zero color tolerance. Never mask a problem or loosen a comparison. The admin fixture pins the clock, account, locale and software rendering. The shared config pins Chromium, UTC and scale. Use fixed seeds, stable data, local images and controlled service responses. The non-live runner pins the displayed build identifier.
 - Capture the entire page body with `target: page.getByRole("main")`. Give the header, open menu, search results and dialogs independent targets. Omit `target` for a full composed view to catch overlap and spacing at desktop and phone widths. Changing a menu link should affect only the menu baseline.
 - The [navigation](e2e/026-admin-navigation/README.md), [Today](e2e/027-today/README.md) and [Account](e2e/028-account/README.md) scenarios show the pattern. The strict timing and rendering settings apply to these new tests. Existing tests retain their own settings until migrated.

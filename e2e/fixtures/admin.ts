@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { test as base, expect as originalExpect } from "./auth";
 import { TestStepHelper } from "../helpers/test-step-helper";
 export const expect = originalExpect.configure({ timeout: 2000 });
@@ -23,3 +24,10 @@ export const test = base.extend<{ steps: TestStepHelper }>({
     await use(new TestStepHelper(page, info));
   },
 });
+
+// A cold start restores Firebase auth first, then replays inventory history.
+// Check both transitions, since the overlay is also absent before app startup.
+export async function waitForAdmin(page: Page) {
+  await expect(page.getByRole("banner", { name: "Admin" })).toBeVisible();
+  await expect(page.locator(".loading-overlay")).toHaveCount(0);
+}

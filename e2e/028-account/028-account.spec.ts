@@ -1,4 +1,4 @@
-import { test, expect } from "../fixtures/admin";
+import { test, expect, waitForAdmin } from "../fixtures/admin";
 test("Manage access without losing the account", async ({ page, steps }) => {
   steps.setMetadata(
     "Account",
@@ -13,8 +13,8 @@ test("Manage access without losing the account", async ({ page, steps }) => {
       {
         spec: "The correct account is visible",
         check: async () => {
+          await waitForAdmin(page);
           await expect(target.getByText("admin-ui@example.com")).toBeVisible();
-          await expect(page.locator(".loading-overlay")).toHaveCount(0);
         },
       },
       {
@@ -42,6 +42,7 @@ test("Manage access without losing the account", async ({ page, steps }) => {
     route.fulfill({ json: { files: [] } }),
   );
   await page.reload();
+  await waitForAdmin(page);
   await target.getByRole("button", { name: "Test Drive access" }).click();
   await steps.step("drive", {
     target,

@@ -321,6 +321,8 @@ test("one factor previews all prices before apply and survives reload", async ({
   authenticatedPage,
 }) => {
   void authenticatedPage;
+  // This scenario includes two cold starts, draft persistence and applying prices.
+  test.setTimeout(30000);
   const at = Date.now(),
     sellerId = `pricing-${at}`;
   const app = initializeApp({ projectId: "demo-test-project" }, sellerId);

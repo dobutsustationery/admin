@@ -1,4 +1,4 @@
-import { test, expect } from "../fixtures/admin";
+import { test, expect, waitForAdmin } from "../fixtures/admin";
 test("Today opens the existing workflows", async ({ page, steps }) => {
   steps.setMetadata(
     "Today",
@@ -13,10 +13,10 @@ test("Today opens the existing workflows", async ({ page, steps }) => {
       {
         spec: "The dated home page is ready",
         check: async () => {
+          await waitForAdmin(page);
           await expect(
             page.getByRole("heading", { name: "Today" }),
           ).toBeVisible();
-          await expect(page.locator(".loading-overlay")).toHaveCount(0);
           await expect(target).toContainText("Wednesday 15 January");
         },
       },

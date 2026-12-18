@@ -1,4 +1,4 @@
-import { test, expect } from "../fixtures/admin";
+import { test, expect, waitForAdmin } from "../fixtures/admin";
 test("Find a specific variant and return to Legacy", async ({
   page,
   steps,
@@ -17,8 +17,8 @@ test("Find a specific variant and return to Legacy", async ({
       {
         spec: "The signed-in shell has loaded",
         check: async () => {
+          await waitForAdmin(page);
           await expect(menu).toBeVisible();
-          await expect(page.locator(".loading-overlay")).toHaveCount(0);
         },
       },
       {
