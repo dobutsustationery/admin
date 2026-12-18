@@ -50,6 +50,6 @@ npm run test:e2e -- 027-today
 npm run test:e2e
 ```
 
-The runner uses the isolated demo project, Firestore on 18080, Auth on 19099 and preview on 14173. It clears the test database, loads a ten-JAN selection from `test-data/firestore-export.json`, builds in emulator mode and runs serially with no retries. Keep those ports dedicated to tests. A bare Playwright command skips that setup.
+The runner uses the isolated demo project, Firestore on 18080, Auth on 19099 and preview on 14173. It clears the test database, loads a ten-JAN selection from `test-data/firestore-export.json`, builds in emulator mode and runs serially with no retries. The [admin fixture data](e2e/fixtures/admin-data.ts) replaces the emulator contents with six stocked products and 21 orders before each new scenario. The worker restores the shared selection when it exits. Keep those ports dedicated to tests. A bare Playwright command skips that setup.
 
 For a new or deliberately changed state, scope the update to its scenario. Inspect each generated image and the Git diff. Rerun without the update flag. An unexpected pixel change calls for investigation. Use `npm run test:e2e:report` to inspect failures. Keep real Google credentials out of these tests. [Live tests](docs/setup/LIVE_E2E_SETUP.md) run separately.
