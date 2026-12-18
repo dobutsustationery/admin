@@ -1,5 +1,6 @@
 <script lang="ts">
   import "../app.css"; // Import global styles
+  import AdminHeader from "$lib/admin/AdminHeader.svelte";
   import Navigation from "$lib/components/Navigation.svelte";
   import PhotoUploadManager from "$lib/components/PhotoUploadManager.svelte";
   import LoadingScreen from "$lib/components/LoadingScreen.svelte";
@@ -155,6 +156,8 @@
   let loadingMessage = "Starting up...";
   let loadingDetail = "";
   let navigationOpen = false;
+  $: route = $page.url.pathname.replace(/\/+$/, "") || "/";
+  $: modern = route === "/" || route === "/account";
   let isRefreshingTokens = false;
   let refreshRequired = false;
 
@@ -603,14 +606,18 @@
 </script>
 
 {#if me.signedIn}
-  <div class="app-shell">
-    <Navigation {unsyncedActions} bind:isOpen={navigationOpen} />
+  <div class="app-shell" class:modern>
+    {#if modern}
+      <AdminHeader {unsyncedActions} />
+    {:else}
+      <Navigation {unsyncedActions} bind:isOpen={navigationOpen} />
+    {/if}
     {#if loadingState === "ready"}
       <PhotoUploadManager />
     {/if}
 
     <main class="main-content" class:nav-open={navigationOpen}>
-      <StickyBannerContainer />
+      {#if !modern}<StickyBannerContainer />{/if}
       {#if split && !$initialSyncReady}
         <!-- Business replay owns the loading screen. -->
       {:else if failed}
@@ -686,6 +693,76 @@
     }
   }
 
+  .app-shell.modern {
+    display: block;
+    background: #f8f7f2;
+    color: #201f1d;
+    --accent: #c7381d;
+    --line: #dcdad3;
+    --muted: #655f59;
+    --gutter: clamp(1rem, 4vw, 4rem);
+  }
+  .modern .main-content {
+    padding: 0;
+    transition: none;
+  }
+  .modern :global(:focus-visible) {
+    outline: 3px solid #265c91;
+    outline-offset: 2px;
+  }
+  .modern :global(button),
+  .modern :global(input) {
+    font: inherit;
+    color: inherit;
+  }
+  .modern :global(.work) {
+    max-width: 1440px;
+    margin: auto;
+    padding: clamp(1.4rem, 3.5vw, 3rem) var(--gutter);
+  }
+  .modern :global(h1) {
+    font-size: clamp(2rem, 3.6vw, 3rem);
+    margin: 0;
+    letter-spacing: -0.04em;
+  }
+  .modern :global(h2) {
+    font-size: 1.35rem;
+    margin: 0;
+    letter-spacing: -0.025em;
+  }
+  .modern :global(.panel) {
+    background: white;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: clamp(1rem, 2vw, 1.6rem);
+    min-width: 0;
+  }
+  .modern :global(.action) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border: 1px solid #aaa59f;
+    background: white;
+    padding: 0.74rem 1.1rem;
+    border-radius: 8px;
+    font-weight: 600;
+  }
+  .modern :global(.action:hover) {
+    background: #f4f2ee;
+  }
+  .modern :global(.action.primary) {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: white;
+  }
+  .modern :global(.action.primary:hover) {
+    background: #a02e18;
+  }
+  .modern :global(button:disabled) {
+    cursor: default;
+    opacity: 0.55;
+  }
   .signin-container {
     display: flex;
     flex-direction: column;

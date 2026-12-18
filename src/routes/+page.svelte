@@ -1,218 +1,349 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+  import {
+    ArrowRight,
+    Package,
+    TriangleAlert,
+    Layers,
+    FileText,
+    Camera,
+    Calendar,
+    RefreshCw,
+    ClipboardList,
+    Box,
+    Image as ImageIcon,
+  } from "lucide-svelte";
+  import type { OrderInfo } from "$lib/inventory";
+  import type { ListingProposal } from "$lib/listing-creation-slice";
+  import type { OrderReceipt } from "$lib/order-receipts";
   import { store } from "$lib/store";
-
-  // Dashboard Metrics
-  $: totalItems = $store.inventory
-    ? Object.keys($store.inventory.idToItem || {}).length
-    : 0;
-
-  // Calculate total quantity roughly (sum of all quantities)
-  $: totalQuantity = $store.inventory
-    ? Object.values($store.inventory.idToItem || {}).reduce(
-        (acc: number, item: any) => acc + (item.quantity || 0),
-        0,
-      )
-    : 0;
-
-  $: pendingDrafts =
-    $store.listingCreation && $store.listingCreation.proposals
-      ? Object.values($store.listingCreation.proposals).filter(
-          (p: any) => p.status === "draft",
-        ).length
-      : 0;
-
-  // Recent activity mock
-  let recentActivity = [
-    { type: "order", text: "Order #1234 packed", time: "5m ago" },
-    { type: "inventory", text: "Added 50 pens", time: "1h ago" },
-  ];
+  import { selectStore } from "$lib/select-store";
+  import { inventorySummary } from "$lib/admin/items";
+  import ImageThumbnail from "$lib/components/ImageThumbnail.svelte";
+  const items = selectStore(store, (s) => s.inventory.idToItem);
+  const orders = selectStore(store, (s) => s.inventory.orderIdToOrder);
+  const proposals = selectStore(store, (s) => s.listingCreation.proposals);
+  const receipts = selectStore(store, (s) => s.orderReceipts?.orders);
+  const tasks = [
+    ["Import photos", "/photos", Camera],
+    ["Create listings", "/listings/create", ClipboardList],
+    ["Import event sales", "/live-event-import", Calendar],
+    ["Check listings", "/listing-sync", RefreshCw],
+  ] as const;
+  const format = new Intl.NumberFormat("en-GB");
+  const date = new Intl.DateTimeFormat("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
+  let today = date.format(new Date());
+  onMount(() => {
+    const id = setInterval(() => (today = date.format(new Date())), 60000);
+    return () => clearInterval(id);
+  });
+  $: summary = inventorySummary($items);
+  $: drafts = Object.values<ListingProposal>($proposals).filter(
+    (p) => p.status === "draft",
+  );
+  $: draft = drafts.at(-1);
+  $: photo =
+    draft?.variants?.find((v) => v.image)?.image ||
+    (draft?.inventoryItemIds?.[0] && $items[draft.inventoryItemIds[0]]?.image);
+  $: receipt = Object.values<OrderReceipt>($receipts || {})
+    .filter((r) => !r.completed)
+    .at(-1);
+  $: unmatched = Object.values<OrderInfo>($orders).reduce(
+    (sum, o) => sum + (o.unmatchedLines?.length || 0),
+    0,
+  );
+  $: queues = [
+    [
+      "Customer orders",
+      "All recorded orders",
+      "/orders",
+      Package,
+      Object.keys($orders).length,
+    ],
+    [
+      "Unmatched order lines",
+      "Find the right inventory item",
+      "/orders?unmatched=1",
+      TriangleAlert,
+      unmatched,
+    ],
+    [
+      "Listing sync",
+      "Check stock on Shopify, Etsy and Amazon",
+      "/listing-sync",
+      Layers,
+      null,
+    ],
+    [
+      "Drafts to review",
+      "Open Create listings",
+      "/listings/create",
+      FileText,
+      drafts.length,
+    ],
+  ] as const;
 </script>
 
-<div class="dashboard">
-  <h1>Dashboard</h1>
-
-  <div class="metrics-grid">
-    <div class="card metric">
-      <div class="metric-value">{totalItems}</div>
-      <div class="metric-label">Total SKUs</div>
-    </div>
-    <div class="card metric">
-      <div class="metric-value">{totalQuantity}</div>
-      <div class="metric-label">Total Items</div>
-    </div>
-    <div class="card metric">
-      <div class="metric-value">{pendingDrafts}</div>
-      <div class="metric-label">Pending Drafts</div>
-    </div>
-    <div class="card metric">
-      <div class="metric-value">--</div>
-      <div class="metric-label">Shipped Today</div>
+<svelte:head><title>Today · Dobutsu</title></svelte:head>
+<div class="work">
+  <div class="intro">
+    <h1>Today</h1>
+    <span>{today}</span>
+    <div class="actions">
+      <a class="action" href="/order-receipt">Receive stock</a><a
+        class="action primary"
+        href="/orders">Open orders</a
+      >
     </div>
   </div>
-
-  <div class="quick-actions">
-    <h2>Quick Actions</h2>
-    <div class="actions-grid">
-      <a href="/order-receipt" class="card action">
-        <span class="icon">➕</span>
-        Receive Order
-      </a>
-      <a href="/inventory" class="card action">
-        <span class="icon">📋</span>
-        Inventory
-      </a>
-      <a href="/listings/create" class="card action">
-        <span class="icon">✨</span>
-        Create Listings
-      </a>
-      <a href="/orders" class="card action">
-        <span class="icon">📦</span>
-        Customer Orders
-      </a>
-      <a href="/customs-summary" class="card action">
-        <span class="icon">📋</span>
-        Customs Summary
-      </a>
-    </div>
-  </div>
-
-  <div class="recent-activity">
-    <h2>Recent Activity</h2>
-    <div class="card activity-list">
-      {#each recentActivity as activity}
-        <div class="activity-item">
-          <span class="activity-icon"
-            >{activity.type === "order" ? "📦" : "📝"}</span
-          >
-          <div class="activity-details">
-            <span class="activity-text">{activity.text}</span>
-            <span class="activity-time">{activity.time}</span>
-          </div>
-        </div>
+  <div class="cards">
+    <section class="panel">
+      <h2>Work queues</h2>
+      {#each queues as [title, description, href, icon, count]}
+        <a class="row" {href}
+          ><svelte:component this={icon} size={26} />
+          <div>{title}<small>{description}</small></div>
+          {#if count !== null}<strong>{format.format(count)}</strong
+            >{/if}<ArrowRight size={20} /></a
+        >
       {/each}
-      <div class="activity-placeholder">(Real activity feed coming soon)</div>
-    </div>
+    </section>
+    <section class="panel">
+      <h2>Continue working</h2>
+      {#if draft}
+        <a
+          class="resume"
+          href={"/listing-detail?mode=create&jan=" +
+            encodeURIComponent(draft.janCode)}
+        >
+          <span class="thumb"
+            >{#if photo}<ImageThumbnail
+                src={photo}
+                alt=""
+                width="96px"
+                height="92px"
+              />{:else}<ImageIcon size={30} />{/if}</span
+          >
+          <div>
+            {draft.title || draft.janCode}<small
+              >Edit draft <ArrowRight size={16} /></small
+            >
+          </div></a
+        >
+      {/if}
+      {#if receipt}
+        <a
+          class="resume"
+          href={"/order-receipt?orderId=" + encodeURIComponent(receipt.id)}
+        >
+          <span class="thumb"><Box size={34} /></span>
+          <div>
+            {receipt.source.name ||
+              receipt.source.projection.invoice ||
+              receipt.id}<small>Resume receipt <ArrowRight size={16} /></small>
+          </div></a
+        >
+      {/if}
+      {#if !receipt && !draft}<div class="empty">
+          <ClipboardList size={36} />
+          <p>No open drafts or receipts</p>
+          <a href="/shopify-products"
+            >View product catalog <ArrowRight size={16} /></a
+          >
+        </div>{/if}
+    </section>
   </div>
+  <section class="panel tasks">
+    <h2>Start a task</h2>
+    <div>
+      {#each tasks as [name, href, icon]}<a {href}
+          ><svelte:component this={icon} size={23} />{name}</a
+        >{/each}
+    </div>
+  </section>
+  <footer>
+    <span
+      ><b>{format.format(summary.skus)}</b> stocked SKUs ·
+      <b>{format.format(summary.stock)}</b> units on hand</span
+    ><a href="/inventory">View inventory <ArrowRight size={16} /></a>
+  </footer>
 </div>
 
 <style>
-  .dashboard {
-    padding: 2rem;
-    margin: 0 auto;
+  .intro,
+  .actions,
+  .row,
+  .resume,
+  footer,
+  footer a,
+  .tasks a,
+  .resume small,
+  .empty a {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
   }
-
-  h1 {
-    font-size: 2rem;
-    margin-bottom: 2rem;
-    color: #333;
+  .intro {
+    flex-wrap: wrap;
+    margin-bottom: 1.7rem;
+    gap: 1.3rem;
   }
-
-  h2 {
-    font-size: 1.5rem;
-    margin-bottom: 1rem;
-    color: #555;
-    margin-top: 2rem;
+  .intro span {
+    color: var(--muted);
+    font-size: 1.1rem;
   }
-
-  .card {
-    background: white;
-    border-radius: 8px;
-    padding: 1.5rem;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
-    border: 1px solid #eee;
-    text-decoration: none; /* Ensure links look like cards */
+  .actions {
+    margin-left: auto;
   }
-
-  .metrics-grid {
+  .cards {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 1.5rem;
+    grid-template-columns: 1.45fr 1fr;
+    gap: 1.4rem;
   }
-
-  .metric {
+  h2 {
+    padding-bottom: 1rem;
+  }
+  .row,
+  .resume {
+    border-top: 1px solid var(--line);
+    font-weight: 600;
+    min-height: 78px;
+    padding: 0.85rem 0.15rem;
+    gap: 1.25rem;
+    font-size: 1.1rem;
+  }
+  .row div,
+  .resume div {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .row div {
+    padding-left: 1.15rem;
+    border-left: 1px solid var(--line);
+  }
+  .row strong {
+    font-size: 1.45rem;
+  }
+  small {
+    display: block;
+    font-weight: 400;
+    color: var(--muted);
+    font-size: 0.94rem;
+    margin-top: 0.28rem;
+  }
+  .resume {
+    min-height: 148px;
+  }
+  .thumb {
+    display: grid;
+    place-items: center;
+    width: 96px;
+    height: 92px;
+    border-radius: 8px;
+    background: #f5f3ef;
+    color: var(--muted);
+    overflow: hidden;
+  }
+  .resume small,
+  footer a,
+  .empty a {
+    color: var(--accent);
+    font-weight: 500;
+    gap: 0.4rem;
+  }
+  .row:hover,
+  .tasks a:hover,
+  .resume:hover {
+    background: #fcf6f0;
+  }
+  .empty {
+    min-height: 250px;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
+    color: var(--muted);
+    text-align: center;
+    border-top: 1px solid var(--line);
   }
-
-  .metric-value {
-    font-size: 2.5rem;
-    font-weight: bold;
-    color: var(--primary-color, #0056b3);
+  .tasks {
+    margin-top: 1.4rem;
   }
-
-  .metric-label {
-    color: #666;
-    margin-top: 0.5rem;
-  }
-
-  .actions-grid {
+  .tasks div {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    gap: 1.5rem;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.9rem;
   }
-
-  .action {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-    color: inherit;
-    transition:
-      transform 0.2s,
-      box-shadow 0.2s;
-  }
-
-  .action:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
-    background-color: #f8f9fa;
-  }
-
-  .action .icon {
-    font-size: 2rem;
-    margin-bottom: 0.5rem;
-  }
-
-  .activity-list {
-    padding: 0;
-  }
-
-  .activity-item {
-    display: flex;
-    align-items: center;
-    padding: 1rem;
-    border-bottom: 1px solid #eee;
-  }
-
-  .activity-item:last-child {
-    border-bottom: none;
-  }
-
-  .activity-icon {
-    font-size: 1.5rem;
-    margin-right: 1rem;
-  }
-
-  .activity-details {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .activity-text {
+  .tasks a {
+    border: 1px solid var(--line);
+    padding: 1rem 0.5rem;
+    justify-content: center;
     font-weight: 500;
+    border-radius: 8px;
   }
-
-  .activity-time {
-    font-size: 0.8rem;
-    color: #999;
+  footer {
+    margin-top: 1.7rem;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    color: var(--muted);
   }
-
-  .activity-placeholder {
-    padding: 1rem;
-    text-align: center;
-    font-style: italic;
-    color: #999;
+  footer b {
+    color: #24231f;
+  }
+  @media (max-width: 850px) {
+    .cards {
+      grid-template-columns: 1fr;
+    }
+    .actions {
+      margin: 0;
+      width: 100%;
+    }
+    .actions a {
+      flex: 1;
+    }
+    .tasks div {
+      grid-template-columns: 1fr 1fr;
+    }
+    .resume {
+      min-height: 0;
+    }
+  }
+  @media (max-width: 540px) {
+    .intro {
+      gap: 0.8rem;
+    }
+    .intro span {
+      font-size: 0.95rem;
+    }
+    .row,
+    .resume {
+      gap: 0.7rem;
+      font-size: 1rem;
+    }
+    .row div {
+      padding-left: 0.65rem;
+    }
+    .row small {
+      font-size: 0.84rem;
+    }
+    .actions a,
+    .tasks a {
+      padding: 0.8rem 0.3rem;
+      font-size: 0.9rem;
+    }
+    .tasks a {
+      gap: 0.4rem;
+    }
+    .tasks div {
+      gap: 0.5rem;
+    }
+    .tasks a :global(svg) {
+      width: 18px;
+    }
   }
 </style>

@@ -33,7 +33,7 @@
   export let isOpen = false;
 
   const links = [
-    { href: "/", label: "Dashboard", icon: Home },
+    { href: "/legacy", label: "Dashboard", icon: Home },
     { href: "/inventory", label: "Inventory", icon: ClipboardList },
     { href: "/orders", label: "Customer Orders", icon: Package },
     { href: "/customs-summary", label: "Customs Summary", icon: ClipboardList },
@@ -65,7 +65,7 @@
     },
     { href: "/inventory-value", label: "Inventory Value", icon: CreditCard },
     { href: "/sync-status", label: "Sync Status", icon: History },
-    { href: "/account", label: "Account", icon: User },
+    { href: "/legacy/account", label: "Account", icon: User },
   ];
   let groups = [
     {
@@ -130,7 +130,7 @@
     return (
       path === href ||
       detailParents[path] === href ||
-      (href !== "/" && path.startsWith(href + "/"))
+      (href !== "/legacy" && path.startsWith(href + "/"))
     );
   }
   let lastPath = "";
@@ -158,7 +158,7 @@
 {/if}
 <nav id="main-navigation" class:open={isOpen} aria-label="Main navigation">
   <div class="nav-header">
-    <div class="brand">Dobutsu Admin</div>
+    <a class="brand" href="/" title="Back to Today">Dobutsu Admin</a>
     <button
       class="menu-toggle"
       on:click={toggleMenu}

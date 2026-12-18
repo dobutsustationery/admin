@@ -1,6 +1,6 @@
 # Dobutsu admin
 
-**Design proposal · awaiting screen-by-screen review.** Start with [Today](home.md), then try following a shared barcode through [search](search.md) to [item history](history.md). These are visual studies and user stories. Dates, codes, quantities and service responses are examples. The stories specify the behavior to review where generated details vary.
+**Design proposal · first screens available for review.** Start with [Today](home.md), then try following a shared barcode through [search](search.md) to [item history](history.md). These are visual studies and user stories. Dates, codes, quantities and service responses are examples. The stories specify the behavior to review where generated details vary.
 
 ![Today with four work queues and two tasks to resume](images/home.png)
 
@@ -19,7 +19,7 @@ I land on **Today** at `/`. Clicking **Dobutsu** always brings me back. The top 
 
 ## Screen reviews
 
-Each link opens a single review. The route printed there identifies the current experience it replaces. Review the picture, walk through the first-person stories, then use **Screen review** to agree on visible results and edge cases. Approval applies only to that screen. No screen has been approved for implementation.
+Each link opens a single review. The route printed there identifies the current experience it replaces. Review the picture, walk through the first-person stories, then use **Screen review** to agree on visible results and edge cases. Approval applies only to that screen. The first implementation covers Today, Account and the omnibox. Item history and other destinations still use their existing routes. The original dashboard and account are available at `/legacy` and `/legacy/account`.
 
 ### Getting started
 
@@ -77,6 +77,6 @@ For the future end-to-end suite, **every page and each reviewed state gets a zer
 - A new menu link should change only the open-menu baseline. Changing the allocation editor should affect its own states. Keep real visual changes visible, with zero differing pixels and zero color tolerance. No broad masks.
 - Use repeatable data, fonts, browser, viewport, clock, locale and local images. Hold animation at a known frame. Review loading, empty, error and completed results separately. The generated pictures guide design. Approved rendered screens will supply the test baselines.
 
-The current [E2E step helper](../../../e2e/helpers/flow-helper.ts) is named `FlowHelper`. This proposal uses `TestStepHelper` for the requested future checks. No test or route changes are part of this review.
+See the [E2E guide](../../../E2E_GUIDE.md) for the TestStepHelper contract and the generated screen reviews.
 
 [Image generation prompts and references](prompts.md)

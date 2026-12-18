@@ -1,5 +1,6 @@
 <script lang="ts">
   import { collection, onSnapshot, query } from "firebase/firestore";
+  import { page } from "$app/stores";
   import { goto } from "$app/navigation";
   import { firestore } from "$lib/firebase";
   import {
@@ -22,6 +23,7 @@
     eventDate?: Date;
     status?: string;
     displayStatus: OrderDisplayStatus;
+    unmatched: number;
     exceptionCount: number;
     exceptionSummary: string;
     amazonLabel: string;
@@ -111,6 +113,7 @@
         eventDate,
         status,
         displayStatus,
+        unmatched: unmatchedLines.length,
         exceptionCount: unmatchedLines.length + exceptionMessages.length,
         exceptionSummary,
       });
@@ -134,6 +137,10 @@
     updateOrderInfo();
   }
   let orderInfo: OrderInfo[] = [];
+  $: unmatchedOnly = $page.url.searchParams.get("unmatched") === "1";
+  $: visibleOrders = unmatchedOnly
+    ? orderInfo.filter((order) => order.unmatched)
+    : orderInfo;
   const dobutsu = collection(firestore, "dobutsu");
   const unsub = onSnapshot(
     query(dobutsu),
@@ -180,6 +187,11 @@
 </script>
 
 <h1>Orders</h1>
+{#if unmatchedOnly}<p>
+    Showing orders with unmatched lines. <a href="/orders"
+      ><u>Show all orders</u></a
+    >
+  </p>{/if}
 <section aria-label="Amazon order sync">
   <button on:click={refreshAmazonOrders} disabled={refreshing || !$user}
     >Refresh Amazon orders</button
@@ -206,7 +218,7 @@
     ><th>Order Date</th><th>Entered</th><th>ID</th><th>Status</th><th>Email</th
     ><th>Product</th></tr
   >
-  {#each orderInfo as order}
+  {#each visibleOrders as order}
     <tr
       class:row-canceled={order.displayStatus === "canceled"}
       class:row-refunded={order.displayStatus === "refunded" ||

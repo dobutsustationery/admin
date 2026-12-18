@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { searchItems, units as onHand } from "$lib/admin/items";
   import { page } from "$app/stores";
   import { goto } from "$app/navigation";
   import { auth, firestore, googleAuthProvider } from "$lib/firebase";
@@ -54,25 +55,13 @@
       ? janMatches.filter(([key]) => key !== normalizedItemKey)
       : [];
 
-  $: allMatches = (
-    searchQuery.length > 2 && $store.inventory?.idToItem
-      ? Object.entries($store.inventory.idToItem).filter(
-          ([key, item]: [string, any]) => {
-            const q = searchQuery.toLowerCase();
-            return (
-              (item.janCode && item.janCode.includes(q)) ||
-              (item.description &&
-                item.description.toLowerCase().includes(q)) ||
-              key.toLowerCase().includes(q)
-            );
-          },
-        )
-      : []
-  ) as [string, any][];
-
-  $: searchResults = allMatches.slice(0, 100);
-  $: truncatedCount = Math.max(0, allMatches.length - 100);
-
+  $: {
+    const matches = searchItems($store.inventory?.idToItem, searchQuery);
+    searchResults = matches.results;
+    truncatedCount = matches.more;
+  }
+  let searchResults: ReturnType<typeof searchItems>["results"] = [];
+  let truncatedCount = 0;
   function user(e: CustomEvent) {
     me = e.detail;
   }
@@ -192,10 +181,6 @@
 
   function subtypeLabel(item: any, key: string): string {
     return item?.subtype ? String(item.subtype) : key;
-  }
-
-  function onHand(item: any): number {
-    return (Number(item?.qty) || 0) - (Number(item?.shipped) || 0);
   }
 </script>
 

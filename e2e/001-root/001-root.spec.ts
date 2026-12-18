@@ -5,7 +5,7 @@ import { TestDocumentationHelper } from "../helpers/test-documentation-helper";
 import * as path from "path";
 
 /**
- * E2E test for the / (root) page, which is now the Dashboard
+ * E2E test for the legacy dashboard
  */
 
 test.describe("Root Page (Dashboard)", () => {
@@ -26,7 +26,7 @@ test.describe("Root Page (Dashboard)", () => {
     docHelper.setMetadata(
       "Dashboard Verification",
       "**As an** admin user\n" +
-        "**I want to** see an overview of key metrics and quick actions at the root\n" +
+        "**I want to** see an overview of key metrics and quick actions on the legacy dashboard\n" +
         "**So that** I can navigate to the right section efficiently",
     );
 
@@ -40,7 +40,7 @@ test.describe("Root Page (Dashboard)", () => {
     // ====================================================================
     // STEP 1: Signed Out
     // ====================================================================
-    await page.goto("/", { waitUntil: "load" });
+    await page.goto("/legacy", { waitUntil: "load" });
 
     const signInButton = page.locator('button:has-text("Sign In")');
     await signInButton.waitFor({ state: "visible", timeout: 50000 });

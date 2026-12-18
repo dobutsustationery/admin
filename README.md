@@ -285,7 +285,7 @@ npm test -- --coverage
 
 ### E2E Testing
 
-End-to-end tests use Playwright with Firebase emulators. See [E2E_TEST_GUIDELINES.md](docs/testing/E2E_TEST_GUIDELINES.md) for comprehensive guidelines.
+End-to-end tests use Playwright with Firebase emulators. See [E2E guide](E2E_GUIDE.md) for comprehensive guidelines.
 
 ```bash
 # Run E2E tests (manages emulators automatically)
@@ -377,7 +377,7 @@ admin/
 ## Documentation
 
 - **[ENVIRONMENT_SETUP.md](docs/setup/reproducible-environment.md)**: Comprehensive guide for environment configuration
-- **[E2E_TEST_GUIDELINES.md](docs/testing/E2E_TEST_GUIDELINES.md)**: Guidelines for writing E2E tests with Playwright
+- **[E2E guide](E2E_GUIDE.md)**: Guidelines for writing E2E tests with Playwright
 - **[scripts/README.md](scripts/README.md)**: Firebase config to .env converter utility documentation
 - **[DATA_TRANSFER.md](docs/tools/DATA_TRANSFER.md)**: Guide for transferring data between environments
 - **[DESIGN_OVERVIEW.md](docs/design/DESIGN_OVERVIEW.md)**: Architecture, data models, and technical details

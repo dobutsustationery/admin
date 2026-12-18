@@ -20,3 +20,10 @@ if (typeof window !== "undefined") {
 }
 
 export const user = userStore;
+
+// Some providers return only an email. Keep the fallback local to the UI.
+export function accountName(account: { name?: string; email?: string }) {
+  return account.name && account.name !== "Unknown"
+    ? account.name
+    : account.email?.split("@")[0] || "Signed in";
+}

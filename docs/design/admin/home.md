@@ -6,6 +6,10 @@ The left column answers “What needs doing?” The right column takes me back t
 
 ![Today — The left column answers “What needs doing?” The right column takes me back to work I left unfinished](images/home.png)
 
+## First release
+
+[Rendered screens](../../../e2e/027-today/README.md) show recorded orders and unmatched lines. The order records do not reliably indicate packing completion. Listing sync links to the current comparison page so opening Today does not require loading marketplace history. Continue working offers a draft and an unfinished receipt when available. The remaining stories describe the proposed design.
+
 ## What I need to do
 
 - When I start work, I can open the six orders awaiting packing or go straight to the two unmatched lines. The destination carries the same filter. An order with two unmatched lines counts once in orders and twice in lines.
