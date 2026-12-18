@@ -156,7 +156,7 @@ node e2e/helpers/load-test-data-with-local-images.js --match-jancodes=10
 
 echo ""
 echo "🏗️  Building application for emulator mode..."
-VITE_APP_GIT_SHORT_HASH=1234abcd npm run build:local
+VITE_ENABLE_TEST_HOOKS=true VITE_APP_GIT_SHORT_HASH=1234abcd npm run build:local
 
 echo ""
 echo "▶️  Running Playwright tests..."

@@ -2,6 +2,7 @@ import { seedAdmin, restoreSharedData } from "./admin-data";
 import type { Page } from "@playwright/test";
 import { test as base, expect as originalExpect } from "./auth";
 import { TestStepHelper } from "../helpers/test-step-helper";
+const email = "admin-ui@example.com";
 export const expect = originalExpect.configure({ timeout: 2000 });
 export const test = base.extend<
   { steps: TestStepHelper },
@@ -19,7 +20,7 @@ export const test = base.extend<
     },
     { scope: "worker" },
   ],
-  fixedEmail: "admin-ui@example.com",
+  fixedEmail: email,
   actionTimeout: 2000,
   navigationTimeout: 2000,
   locale: "en-GB",
@@ -42,9 +43,15 @@ export const test = base.extend<
   },
 });
 
-// A cold start restores Firebase auth first, then replays inventory history.
-// Check both transitions, since the overlay is also absent before app startup.
+// Cold starts restore Firebase identity before the app loads its event
+// configuration, mounts the header and replays the inventory.
 export async function waitForAdmin(page: Page) {
+  await page.waitForFunction(
+    (expected) =>
+      (window as any).__firebaseAuth?.currentUser?.email === expected,
+    email,
+    { timeout: 2000 },
+  );
   await expect(page.getByRole("banner", { name: "Admin" })).toBeVisible();
   await expect(page.locator(".loading-overlay")).toHaveCount(0);
 }
