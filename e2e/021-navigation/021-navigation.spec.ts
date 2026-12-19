@@ -7,7 +7,7 @@ test("operational navigation, tools and obsolete routes remain reachable", async
 }) => {
   void authenticatedPage;
   test.setTimeout(60000);
-  await page.goto("/");
+  await page.goto("/legacy");
   await waitForAppReady(page);
   const nav = page.getByRole("navigation", { name: "Main navigation" });
   await expect(nav).toBeVisible();

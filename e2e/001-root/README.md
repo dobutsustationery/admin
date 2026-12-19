@@ -1,7 +1,7 @@
 # Dashboard Verification
 
 **As an** admin user
-**I want to** see an overview of key metrics and quick actions at the root
+**I want to** see an overview of key metrics and quick actions on the legacy dashboard
 **So that** I can navigate to the right section efficiently
 
 ### 1. Signed Out State

@@ -9,14 +9,16 @@ import { test as base, expect, type Page } from "@playwright/test";
 
 type AuthFixtures = {
   authenticatedPage: Page;
+  fixedEmail: string;
 };
 
 export const test = base.extend<AuthFixtures>({
-  authenticatedPage: async ({ page, context }, use) => {
+  fixedEmail: ["", { option: true }],
+  authenticatedPage: async ({ page, context, fixedEmail }, use) => {
     // Create a real user in Firebase Auth Emulator using Playwright's request context
     const authEmulatorUrl =
       process.env.E2E_AUTH_EMULATOR_URL || "http://localhost:9099";
-    const testEmail = `test-${Date.now()}@example.com`; // Unique email to avoid conflicts
+    const testEmail = fixedEmail || `test-${Date.now()}@example.com`; // Unique email to avoid conflicts
     const testPassword = "testpassword123";
 
     let authData = null;
@@ -24,9 +26,10 @@ export const test = base.extend<AuthFixtures>({
     for (let attempt = 1; attempt <= 5 && !authData; attempt++) {
       try {
         // Create user via Auth emulator REST API using Playwright's request
-        const response = await page.request.post(
+        let response = await page.request.post(
           `${authEmulatorUrl}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-api-key`,
           {
+            ...(fixedEmail ? { timeout: 2000 } : {}),
             data: {
               email: testEmail,
               password: testPassword,
@@ -36,6 +39,25 @@ export const test = base.extend<AuthFixtures>({
           },
         );
 
+        if (
+          fixedEmail &&
+          response.status() === 400 &&
+          (await response.json()).error?.message === "EMAIL_EXISTS"
+        ) {
+          response = await page.request.post(
+            `${authEmulatorUrl}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-api-key`,
+            {
+              data: {
+                email: testEmail,
+                password: testPassword,
+                returnSecureToken: true,
+              },
+              timeout: 2000,
+            },
+          );
+        }
+        if (fixedEmail && !response.ok())
+          throw Error("Emulator sign in failed");
         if (response.ok()) {
           authData = await response.json();
           console.log(
@@ -48,6 +70,7 @@ export const test = base.extend<AuthFixtures>({
           `⚠️  Failed to create user (attempt ${attempt}/5): ${response.status()}`,
         );
       } catch (error: any) {
+        if (fixedEmail) throw error;
         const message = String(error?.message || error || "");
         console.log(`⚠️  Error creating user (attempt ${attempt}/5):`, error);
         if (!message.includes("ECONNREFUSED") && !message.includes("socket")) {

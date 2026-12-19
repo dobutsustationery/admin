@@ -6,6 +6,7 @@ import {
   startAfter,
   startAt,
   limit,
+  getCountFromServer,
   getDocsFromServer,
   onSnapshot,
   Timestamp,
@@ -28,7 +29,7 @@ export interface Listener {
   apply: (actions: ActionWithId[], live: boolean) => Promise<void> | void;
   ready: () => Promise<void> | void;
   failed: (error: Error) => void;
-  progress?: (count: number) => void;
+  progress?: (loaded: number, total?: number) => void;
   pending?: (count: number) => void;
 }
 // Resume inside a timestamp tie. The checkpoint document may belong to a
@@ -43,6 +44,7 @@ export async function listenStream(
   let cursor = listener.cursor;
   let loaded = 0,
     ready = false;
+  let total: number | undefined;
   const ordered = (after = cursor, boundary = false) =>
     query(
       ref,
@@ -56,6 +58,25 @@ export async function listenStream(
           ]
         : []),
     );
+  function reportProgress() {
+    if (signal.aborted || ready) return;
+    // Writes can arrive between the count and the live handoff.
+    listener.progress?.(loaded, total ? Math.max(loaded, total) : undefined);
+  }
+  if (listener.progress && !signal.aborted) {
+    // Count the uncapped query strictly after the original checkpoint. The
+    // first page rereads timestamp ties, but only newer IDs are applied.
+    void getCountFromServer(ordered()).then(
+      (result) => {
+        total = result.data().count;
+        reportProgress();
+      },
+      (error) => {
+        if (!signal.aborted && !ready)
+          console.warn("Could not count history for " + stream, error);
+      },
+    );
+  }
   async function apply(docs: QueryDocumentSnapshot[]) {
     if (signal.aborted) return;
     const actions = docs.map(
@@ -79,7 +100,7 @@ export async function listenStream(
       await listener.apply(actions, ready);
       cursor = last;
       loaded += actions.length;
-      if (!ready) listener.progress?.(loaded);
+      reportProgress();
     }
   }
   // A server page can include local pending writes. Stop before the first

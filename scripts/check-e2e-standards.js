@@ -25,7 +25,7 @@ const checks = [
   },
   {
     name: "threshold",
-    pattern: /threshold/g,
+    pattern: /\bthreshold\b(?!\s*:\s*0\s*[,}])/,
     message: "threshold overrides are banned. We enforce strict zero-pixel tolerance for screenshots."
   }
 ];

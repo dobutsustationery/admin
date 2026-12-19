@@ -1,302 +1,676 @@
 <script lang="ts">
-  import { collection, onSnapshot, query } from "firebase/firestore";
+  import { onMount } from "svelte";
+  import { page } from "$app/stores";
   import { goto } from "$app/navigation";
-  import { firestore } from "$lib/firebase";
+  import { collection, onSnapshot, query, where } from "firebase/firestore";
   import {
-    getOrderDisplayStatus,
-    new_order,
-    type OrderDisplayStatus,
-    type UnmatchedOrderLine,
-  } from "$lib/inventory";
-  import { amazonOrderLabel } from "$lib/amazon-orders";
-  import { writeBatch, serverTimestamp, doc } from "firebase/firestore";
-  import { user } from "$lib/globals";
-  import { onDestroy } from "svelte";
+    Package,
+    Search,
+    Store,
+    Tag,
+    ShoppingCart,
+    ArrowUpRight,
+    TriangleAlert,
+    Check,
+    ChevronDown,
+    MapPin,
+  } from "lucide-svelte";
+  import { firestore } from "$lib/firebase";
+  import { businessCollection } from "$lib/stream-config";
   import { store } from "$lib/store";
-
-  interface OrderInfo {
-    id: string;
-    email: string;
-    item: string;
-    date: Date;
-    eventDate?: Date;
-    status?: string;
-    displayStatus: OrderDisplayStatus;
-    exceptionCount: number;
-    exceptionSummary: string;
-    amazonLabel: string;
-  }
-
-  let amazonSync: {
-    lastSuccessAtMs?: number;
-    lastError?: string;
-    notificationsConfigured?: boolean;
-    notificationError?: string;
-  } = {};
-  let refreshError = "";
-  let refreshing = false;
-  const unsubscribeAmazon = onSnapshot(
-    doc(firestore, "amazon_order_sync_state", "default"),
-    (snapshot) => {
-      amazonSync = snapshot.data() || {};
-    },
-    (error) => {
-      refreshError = error.message;
-    },
-  );
-  onDestroy(() => {
-    unsubscribeAmazon();
-    unsub();
+  import { selectStore } from "$lib/select-store";
+  import type { OrderInfo } from "$lib/inventory";
+  import {
+    channels,
+    queues,
+    filterOrders,
+    orderRows,
+    sourceOrder,
+    paymentOrder,
+    orderEvents,
+    type SourceOrder,
+    type Queue,
+    type OrderRow,
+  } from "$lib/admin/orders";
+  import PackingList from "$lib/admin/PackingList.svelte";
+  import OrderRefresh from "$lib/admin/OrderRefresh.svelte";
+  const orders = selectStore(store, (s) => s.inventory.orderIdToOrder);
+  const shopify = selectStore(store, (s) => s.inventory.shopifyExceptions);
+  const etsy = selectStore(store, (s) => s.inventory.etsyExceptions);
+  const items = selectStore(store, (s) => s.inventory.idToItem);
+  const dates = new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
   });
-  async function refreshAmazonOrders() {
-    if (!$user) return;
-    refreshing = true;
-    refreshError = "";
-    try {
-      const requestRef = doc(collection(firestore, "request_amazon_orders"));
-      const batch = writeBatch(firestore);
-      batch.set(requestRef, {
-        creator: $user.uid,
-        createdAt: serverTimestamp(),
-      });
-      batch.set(
-        doc(firestore, "sync", `amazon-orders-${requestRef.id}-requested`),
-        {
-          eventType: "amazon/sync_requested",
-          requestId: requestRef.id,
-          creator: $user.uid,
-          timestamp: serverTimestamp(),
-          createdAtMs: Date.now(),
-          payload: { mode: "orders" },
-        },
-      );
-      await batch.commit();
-    } catch (error) {
-      refreshError = (error as Error).message;
-    } finally {
-      refreshing = false;
-    }
-  }
-
-  function updateOrderInfo() {
-    const state = store.getState();
-    const orderIds = Object.keys(state.inventory.orderIdToOrder);
-    orderInfo = [];
-    for (const id of orderIds) {
-      const order = state.inventory.orderIdToOrder[id];
-      const email = order.email || "";
-      const item = order.product || "";
-      const date = order.date;
-      const eventDate = order.eventDate;
-      const status = order.status;
-      const displayStatus = getOrderDisplayStatus(order);
-      const unmatchedLines: UnmatchedOrderLine[] = order.unmatchedLines || [];
-      const exceptionMessages = [
-        ...(state.inventory.shopifyExceptions?.[id] || []),
-        ...(state.inventory.etsyExceptions?.[id] || []),
-      ];
-      const exceptionSummary = [
-        ...unmatchedLines.map(
-          (line) =>
-            `${line.reason}: ${line.sku || "(blank SKU)"} x${line.quantity}`,
-        ),
-        ...exceptionMessages,
-      ].join("\n");
-      orderInfo.push({
-        amazonLabel: amazonOrderLabel(order),
-        id,
-        email,
-        item,
-        date,
-        eventDate,
-        status,
-        displayStatus,
-        exceptionCount: unmatchedLines.length + exceptionMessages.length,
-        exceptionSummary,
-      });
-    }
-    orderInfo.sort((a, b) => {
-      const aPrimary = (a.eventDate ?? a.date).getTime();
-      const bPrimary = (b.eventDate ?? b.date).getTime();
-      return bPrimary - aPrimary;
-    });
-  }
-
-  const STATUS_LABEL: Record<OrderDisplayStatus, string> = {
-    ok: "",
-    canceled: "Canceled",
-    refunded: "Refunded",
-    partial_refund: "Partial refund",
-    unpaid: "Unpaid",
+  const times = new Intl.DateTimeFormat("en-GB", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  const icons = {
+    Shopify: Store,
+    Etsy: Tag,
+    Amazon: ShoppingCart,
+    Local: Package,
+    PayPal: Package,
   };
+  const tabs: Queue[] = ["pack", "matching", "completed", "all"];
+  let sources = new Map<string, SourceOrder>();
+  let payments = new Map<string, OrderInfo>();
+  let sourceError = "",
+    paymentError = "";
+  let expanded = "";
+  let count = 50;
 
-  $: if ($store) {
-    updateOrderInfo();
-  }
-  let orderInfo: OrderInfo[] = [];
-  const dobutsu = collection(firestore, "dobutsu");
-  const unsub = onSnapshot(
-    query(dobutsu),
-    (querySnapshot) => {
-      for (const change of querySnapshot.docChanges()) {
-        const data = change.doc.data();
-        if (data.payment !== undefined) {
-          const id = data.order_response.id;
-          const item = data.order_request?.cart[0].product;
-          const email = data.payment?.payment_source?.paypal?.email_address;
-          const dateStr =
-            data.payment.purchase_units[0].payments.captures[0].create_time;
-          const date = new Date(dateStr);
-          const units = data.payment.purchase_units;
-          const state = store.getState();
-          if (state.inventory.orderIdToOrder[id]?.email === undefined) {
-            store.dispatch(
-              new_order({ orderID: id, date, email, product: item }),
-            );
-          }
+  onMount(() => {
+    // The inventory projection owns quantities. Read only the source order
+    // events for missing display information, never dispatch a sale on entry.
+    const stopSource = onSnapshot(
+      query(
+        collection(firestore, businessCollection()),
+        where("type", "in", orderEvents),
+      ),
+      (snapshot) => {
+        for (const change of snapshot.docChanges()) {
+          const data = change.doc.data();
+          const source = sourceOrder(data.type, data.payload?.raw);
+          if (!source) continue;
+          const previous = sources.get(source.id);
+          if (!previous || source.updated >= previous.updated)
+            sources.set(source.id, source);
         }
-      }
-    },
-    (error) => {
-      console.log("query failing: ");
-      console.error(error);
-    },
-  );
-
-  function formatDate(d: Date) {
-    return d.toLocaleDateString("en-us", {
-      weekday: "short",
-      year: "numeric",
-      month: "short",
-      day: "numeric",
+        sources = sources;
+      },
+      (e) => (sourceError = e.message),
+    );
+    const stopPayment = onSnapshot(
+      collection(firestore, "dobutsu"),
+      (snapshot) => {
+        const next = new Map<string, OrderInfo>();
+        for (const doc of snapshot.docs) {
+          const order = paymentOrder(doc.data());
+          if (order) next.set(order.id, order);
+        }
+        payments = next;
+      },
+      (e) => (paymentError = e.message),
+    );
+    return () => {
+      stopSource();
+      stopPayment();
+    };
+  });
+  $: rows = orderRows($orders, sources, payments, $shopify, $etsy);
+  $: params = $page.url.searchParams;
+  $: queue =
+    params.get("unmatched") === "1"
+      ? "matching"
+      : tabs.find((k) => k === params.get("queue")) || "all";
+  $: search = params.get("q") || "";
+  $: channel = channels.find((c) => c === params.get("channel")) || "";
+  $: groups = filterOrders(rows, channel, search);
+  $: filtered = groups[queue];
+  $: current = $page.url.pathname + $page.url.search;
+  function filters(tab: Queue, q: string, source: string) {
+    const p = new URLSearchParams();
+    if (tab === "matching") p.set("unmatched", "1");
+    else if (tab !== "all") p.set("queue", tab);
+    if (q) p.set("q", q);
+    if (source) p.set("channel", source);
+    return "/orders" + (p.toString() ? "?" + p : "");
+  }
+  function apply(q: string, source: string) {
+    count = 50;
+    goto(filters(queue, q, source), {
+      keepFocus: true,
+      noScroll: true,
+      replaceState: true,
     });
   }
-
-  function packOrder(id: string, email: string, product: string) {
-    return () => {
-      goto(`/order?orderId=${id}&email=${email}&product=${product}`);
-    };
+  function detail(row: OrderRow, back: string) {
+    return (
+      "/order?" +
+      new URLSearchParams({
+        orderId: row.id,
+        back,
+        ...(row.channel === "PayPal"
+          ? { email: row.email, product: row.product }
+          : {}),
+      })
+    );
+  }
+  function toggle(id: string) {
+    expanded = expanded === id ? "" : id;
   }
 </script>
 
-<h1>Orders</h1>
-<section aria-label="Amazon order sync">
-  <button on:click={refreshAmazonOrders} disabled={refreshing || !$user}
-    >Refresh Amazon orders</button
-  >
-  <span
-    >{amazonSync.lastSuccessAtMs
-      ? `Last checked ${new Date(amazonSync.lastSuccessAtMs).toLocaleString()}`
-      : "Amazon orders have not been checked yet."}</span
-  >
-  {#if !amazonSync.notificationsConfigured}<p>
-      Amazon orders are checked every five minutes. Live notifications need an
-      SQS connection.
+<svelte:head><title>Customer orders · Dobutsu</title></svelte:head>
+<div class="work">
+  <div class="intro">
+    <h1>Customer orders</h1>
+    <OrderRefresh />
+  </div>
+  <nav aria-label="Order queues">
+    {#each tabs as tab}
+      <a
+        href={filters(tab, search, channel)}
+        data-sveltekit-noscroll
+        aria-current={queue === tab ? "page" : undefined}
+        on:click={() => (count = 50)}
+        >{queues[tab]} <b>{groups[tab].length.toLocaleString("en-GB")}</b></a
+      >
+    {/each}
+  </nav>
+  <div class="tools">
+    <label
+      ><Search size={21} /><input
+        aria-label="Search orders"
+        type="search"
+        placeholder="Search order number or customer"
+        value={search}
+        on:input={(e) => apply(e.currentTarget.value, channel)}
+      /></label
+    >
+    <label
+      ><Store size={21} /><select
+        aria-label="Channel"
+        value={channel}
+        on:change={(e) => apply(search, e.currentTarget.value)}
+        ><option value="">All channels</option>{#each channels as name}<option
+            >{name}</option
+          >{/each}</select
+      ><ChevronDown size={20} /></label
+    >
+  </div>
+  {#if sourceError}<p role="alert">
+      Could not check Shopify and Etsy fulfillment. {sourceError}
     </p>{/if}
-  {#if amazonSync.lastError || amazonSync.notificationError || refreshError}<p
-      role="alert"
-    >
-      Amazon order sync: {amazonSync.lastError ||
-        amazonSync.notificationError ||
-        refreshError}
+  {#if paymentError}<p role="alert">
+      Could not load PayPal orders. {paymentError}
     </p>{/if}
-</section>
-<table>
-  <tr
-    ><th>Order Date</th><th>Entered</th><th>ID</th><th>Status</th><th>Email</th
-    ><th>Product</th></tr
-  >
-  {#each orderInfo as order}
-    <tr
-      class:row-canceled={order.displayStatus === "canceled"}
-      class:row-refunded={order.displayStatus === "refunded" ||
-        order.displayStatus === "partial_refund"}
-      class:row-unpaid={order.displayStatus === "unpaid"}
-      class:row-exception={order.exceptionCount > 0}
-      on:click={packOrder(order.id, order.email, order.item)}
-    >
-      <td>{formatDate(order.eventDate ?? order.date)}</td>
-      <td class="entered">{formatDate(order.date)}</td>
-      <td>{order.id}</td>
-      <td>
-        {#if order.amazonLabel}<span class="badge">{order.amazonLabel}</span
-          >{:else if order.displayStatus !== "ok"}
-          <span class="badge {order.displayStatus}"
-            >{STATUS_LABEL[order.displayStatus]}</span
-          >
-        {/if}
-        {#if order.exceptionCount > 0}
-          <span class="badge exception" title={order.exceptionSummary}
-            >{order.exceptionCount} Missing</span
-          >
-        {/if}
-      </td>
-      <td>{order.email}</td><td>{order.item}</td></tr
-    >
-  {/each}
-</table>
+  {#if queue === "pack"}<p>
+      Paid orders awaiting shipment. Orders without confirmed fulfillment status
+      stay in All orders.
+    </p>{/if}
+  {#if filtered.length}
+    <ul class="panel results" aria-label="Customer orders">
+      {#each filtered.slice(0, count) as row (row.id)}
+        {@const opened = expanded === row.id}
+        <li>
+          <div class="row">
+            <button
+              class="number"
+              aria-expanded={opened}
+              on:click={() => toggle(row.id)}
+              ><ChevronDown size={17} /><strong
+                >{row.number.startsWith("#") ? "" : "#"}{row.number}</strong
+              ></button
+            >
+            <div class="source">
+              <svelte:component this={icons[row.channel]} size={20} />
+              <div>
+                <b>{row.channel}</b><small
+                  >{row.placed
+                    ? dates.format(row.placed)
+                    : "Date unknown"}</small
+                >
+              </div>
+            </div>
+            <div class="customer">
+              {#if row.country}<span><MapPin size={16} />{row.country}</span
+                >{/if}
+              {#if row.customer || row.product}<span
+                  class:secondary={!!row.country}
+                  title={row.customer || row.product}
+                  >{row.customer || row.product}</span
+                >{:else if !row.country}<span class="secondary">—</span>{/if}
+            </div>
+            <div class="units">
+              {row.units}
+              {row.units === 1 ? "item" : "items"}
+            </div>
+            <div class="badges">
+              {#if !row.matching || !["Paid", "Recorded", "Needs SKU matching"].includes(row.label)}
+                <span
+                  class:ready={row.ready}
+                  class:warning={!row.ready &&
+                    !row.completed &&
+                    ![
+                      "Canceled",
+                      "Refunded",
+                      "Recorded",
+                      "Payment recorded",
+                    ].includes(row.label)}
+                  >{#if row.ready}<Check size={16} />{/if}{row.label}</span
+                >
+              {/if}
+              {#if row.matching}<span class="warning"
+                  ><TriangleAlert size={16} />{row.missing.length ||
+                    row.exceptions.length} unmatched</span
+                >
+              {:else if row.exceptions.length}<span class="warning"
+                  >Check order</span
+                >{/if}
+            </div>
+            <div class="next">
+              {#if row.seller}<a
+                  class="action seller"
+                  href={row.seller}
+                  target="_blank"
+                  rel="noreferrer">Seller Central <ArrowUpRight size={17} /></a
+                >
+              {:else if row.ready}<button
+                  class="action primary"
+                  aria-expanded={opened}
+                  on:click={() => toggle(row.id)}
+                  >{opened ? "Close checklist" : "Pack order"}</button
+                >
+              {:else if (row.channel === "Local" || row.channel === "PayPal") && row.order.status !== "Canceled"}<a
+                  class="action"
+                  href={detail(row, current)}>Open order</a
+                >
+              {:else}<button
+                  class="action"
+                  aria-expanded={opened}
+                  on:click={() => toggle(row.id)}
+                  >{opened
+                    ? "Hide details"
+                    : row.matching
+                      ? "Review items"
+                      : "View order"}</button
+                >{/if}
+            </div>
+          </div>
+          {#if opened}
+            <section class="details" aria-label={"Order " + row.number}>
+              <div>
+                <b>{row.id}</b>{#if row.changed}<span
+                    >Updated {times.format(row.changed)}</span
+                  >{/if}{#if row.email}<span>{row.email}</span>{/if}
+              </div>
+              {#if row.matching}
+                <h2>Unmatched items</h2>
+                {#each row.missing as line}
+                  <div class="line">
+                    <b>{line.quantity} × {line.title || "Untitled item"}</b
+                    ><span>{line.sku || "Blank SKU"}</span><span
+                      >{line.reason === "Missing historical binding"
+                        ? "No inventory match at the time of sale"
+                        : line.reason}</span
+                    >
+                    {#if line.sku && $items[line.sku]}<a
+                        href={"/itemhistory?itemKey=" +
+                          encodeURIComponent(line.sku)}>Item history</a
+                      >{/if}
+                  </div>
+                {/each}
+                <p>
+                  Look up the SKU in the item search above. Check the original {row.channel}
+                  order before correcting it. Scanning a replacement would record
+                  another sale.
+                </p>
+              {/if}
+              {#each row.exceptions as exception}<p>{exception}</p>{/each}
+              {#if row.ready && !row.seller}{#key row.order}<PackingList
+                    order={row.order}
+                    items={$items}
+                  />{/key}
+              {:else if row.order.items.length}<h2>Order items</h2>
+                {#each row.order.items as line}
+                  <div class="line">
+                    <b
+                      >{line.qty} × {$items[line.itemKey]?.description ||
+                        line.itemKey}</b
+                    ><a
+                      href={"/itemhistory?itemKey=" +
+                        encodeURIComponent(line.itemKey)}
+                      >{line.itemKey} · Item history</a
+                    >
+                  </div>
+                {/each}
+              {/if}
+              {#if row.seller}<a href={detail(row, current)}
+                  >Open read-only order</a
+                >
+              {:else if !row.ready && !row.matching && !row.completed && (row.channel === "Shopify" || row.channel === "Etsy")}<p
+                >
+                  Check payment and fulfillment in {row.channel} before packing.
+                </p>{/if}
+            </section>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+    {#if filtered.length > count}<button
+        class="action more"
+        on:click={() => (count += 50)}>Show more orders</button
+      >{/if}
+  {:else}
+    <div class="panel empty">
+      <Package size={38} />
+      <h2>
+        {search || channel
+          ? "No matching orders"
+          : queue === "matching"
+            ? "No unmatched items"
+            : queue === "pack"
+              ? "No orders to pack"
+              : queue === "completed"
+                ? "No completed orders"
+                : "No orders yet"}
+      </h2>
+      {#if current !== "/orders"}<a class="action" href="/orders"
+          >Show all orders</a
+        >{/if}
+    </div>
+  {/if}
+</div>
 
 <style>
-  tr:hover {
-    background-color: antiquewhite;
+  .intro,
+  nav,
+  .tools,
+  label,
+  .row > div,
+  .number,
+  .badges span,
+  .customer span,
+  .details div,
+  .empty {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
   }
-  th {
-    text-align: left;
-    padding: 0.2em;
+  .intro {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    margin-bottom: 1.35rem;
   }
-
-  td {
-    padding: 0.2em;
+  nav {
+    gap: 0.45rem;
+    border-bottom: 1px solid #bcb9b2;
   }
-
-  td.entered {
-    color: #58606f;
-    font-size: 0.9em;
+  nav a {
+    padding: 1rem 1.1rem;
+    border-bottom: 4px solid transparent;
+    margin-bottom: -1px;
+    font-size: 1.1rem;
   }
-
-  .row-canceled td {
-    color: #8b1a1a;
-    text-decoration: line-through;
-  }
-  .row-refunded td {
-    color: #6b4a00;
-  }
-  .row-unpaid td {
-    color: #4a3a8b;
-  }
-  .row-exception td {
-    background: #fff8e5;
-  }
-
-  .badge {
-    display: inline-block;
-    padding: 0.1em 0.5em;
-    border-radius: 4px;
-    font-size: 0.78em;
+  nav a[aria-current] {
+    border-color: var(--accent);
     font-weight: 700;
-    letter-spacing: 0.02em;
-    text-transform: uppercase;
-    text-decoration: none;
   }
-  .badge.canceled {
-    background: #fdecec;
-    color: #8b1a1a;
-    border: 1px solid #f1b9b9;
+  nav b {
+    font-variant-numeric: tabular-nums;
   }
-  .badge.refunded,
-  .badge.partial_refund {
-    background: #fff5d6;
-    color: #6b4a00;
-    border: 1px solid #ecd07a;
+  .tools {
+    margin: 1.6rem 0;
+    gap: 1.5rem;
   }
-  .badge.unpaid {
-    background: #ecebfd;
-    color: #4a3a8b;
-    border: 1px solid #c3bff0;
+  label {
+    position: relative;
+    border: 1px solid #aaa59f;
+    background: white;
+    border-radius: 8px;
+    flex: 1;
+    min-width: 0;
   }
-  .badge.exception {
-    background: #fdecec;
-    color: #8b1a1a;
-    border: 1px solid #f1b9b9;
+  label:first-child {
+    flex: 1.45;
+  }
+  label:focus-within {
+    outline: 3px solid #265c91;
+    outline-offset: 2px;
+  }
+  label :global(svg) {
+    position: absolute;
+    left: 1rem;
+    pointer-events: none;
+  }
+  label :global(svg:last-child) {
+    left: auto;
+    right: 1rem;
+  }
+  input,
+  select {
+    font: inherit;
+    appearance: none;
+    background: none;
+    border: 0;
+    outline: none !important;
+    color: inherit;
+    width: 100%;
+    min-width: 0;
+    padding: 0.88rem 1rem 0.88rem 3rem;
+  }
+  select {
+    cursor: pointer;
+  }
+  .panel.results {
+    padding: 0 1rem;
+  }
+  li + li {
+    border-top: 1px solid var(--line);
+  }
+  .row {
+    display: grid;
+    align-items: center;
+    grid-template-columns:
+      minmax(0, 1.34fr) minmax(0, 1fr) minmax(0, 1.25fr)
+      minmax(76px, 0.6fr) minmax(0, 1.12fr) 9.3rem;
+    gap: 0.75rem;
+    padding: 1.15rem 0.25rem;
+    min-height: 85px;
+  }
+  .row > div {
+    min-width: 0;
+  }
+  .row :global(svg) {
+    flex: none;
+  }
+  .number {
+    font: inherit;
+    text-align: left;
+    background: none;
+    border: 0;
+    overflow-wrap: anywhere;
+    padding: 0.35rem 0;
+  }
+  .number:hover {
+    color: var(--accent);
+  }
+  .number strong {
+    font-size: 1.09rem;
+  }
+  .number[aria-expanded="true"] :global(svg) {
+    transform: rotate(180deg);
+  }
+  .source,
+  .customer,
+  .units {
+    border-left: 1px solid var(--line);
+    padding-left: clamp(0.5rem, 1.4vw, 1.4rem);
+  }
+  .source small,
+  .secondary {
+    color: var(--muted);
+    display: block;
+    font-size: 0.88rem;
+    margin-top: 0.23rem;
+  }
+  .row .customer {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 0;
+  }
+  .customer span {
+    gap: 0.35rem;
+  }
+  .customer span[title] {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .units {
+    font-variant-numeric: tabular-nums;
+    min-height: 1.9rem;
+  }
+  .row .badges {
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+  .badges span {
+    gap: 0.35rem;
+    font-size: 0.91rem;
+    line-height: 1.3;
+    font-weight: 600;
+    padding: 0.4rem 0.72rem;
+    color: #534e49;
+    background: #f1f0eb;
+    border-radius: 1.2rem;
+  }
+  .badges .ready {
+    color: #175728;
+    background: #e4f2e3;
+  }
+  .badges .warning {
+    color: #874009;
+    background: #fff1d9;
+  }
+  .row .next .action {
+    width: 100%;
+    padding: 0.6rem 0.35rem;
+    gap: 0.2rem;
+    font-size: 0.96rem;
+  }
+  .seller {
+    color: #154471;
+  }
+  .details {
+    background: #f8f7f2;
+    padding: 1.25rem;
+    border-radius: 0.5rem;
+    margin-bottom: 1rem;
+    overflow-wrap: anywhere;
+  }
+  .details div {
+    flex-wrap: wrap;
+    gap: 0.8rem 1.4rem;
+  }
+  .details h2 {
+    font-size: 1.12rem;
+    margin-top: 1.35rem;
+    margin-bottom: 0.5rem;
+  }
+  .details .line {
+    border-top: 1px solid var(--line);
+    padding: 0.75rem 0;
+  }
+  .details a {
+    color: #154471;
+    text-decoration: underline;
+    text-underline-offset: 0.17rem;
+  }
+  .details p {
+    line-height: 1.45;
+    margin: 0.55rem 0;
+  }
+  .details p:last-child {
+    margin-bottom: 0;
+  }
+  .empty {
+    flex-direction: column;
+    gap: 1rem;
+    text-align: center;
+  }
+  .more {
+    margin: 1.1rem auto;
+    display: flex;
+  }
+  @media (max-width: 1050px) {
+    .row {
+      grid-template-columns:
+        minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr)
+        9.3rem;
+      gap: 0.65rem;
+    }
+    .customer {
+      grid-column: 1/3;
+      grid-row: 2;
+    }
+    .row .customer {
+      flex-direction: row;
+      gap: 0.7rem;
+      align-items: center;
+    }
+    .row .badges {
+      grid-column: 3/5;
+      grid-row: 2;
+    }
+    .source,
+    .customer,
+    .units {
+      border: none;
+      padding-left: 0;
+    }
+  }
+  @media (max-width: 720px) {
+    nav {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0;
+    }
+    nav a {
+      font-size: 0.97rem;
+      text-align: center;
+      padding: 0.85rem 0;
+    }
+    .tools {
+      flex-direction: column;
+      gap: 0.65rem;
+      margin: 1rem 0;
+      align-items: stretch;
+    }
+    .intro {
+      margin-bottom: 0.65rem;
+    }
+    .row {
+      grid-template-columns: minmax(0, 1fr) 8.4rem;
+      gap: 0.7rem;
+      padding: 1.1rem 0;
+    }
+    .number {
+      grid-column: 1/-1;
+    }
+    .source {
+      grid-row: 2;
+    }
+    .units {
+      grid-row: 2;
+      justify-content: flex-end;
+    }
+    .row .customer {
+      grid-row: 3;
+      grid-column: 1/-1;
+    }
+    .row .badges {
+      grid-row: 4;
+      grid-column: 1;
+    }
+    .row .next {
+      grid-column: 2;
+      grid-row: 4;
+    }
+    .badges span,
+    .row .next .action {
+      font-size: 0.86rem;
+    }
+    .details {
+      padding: 0.9rem;
+    }
+    .details div {
+      gap: 0.6rem;
+    }
   }
 </style>

@@ -2,6 +2,7 @@
 
 Architectural and design documents.
 
+- [Proposed admin redesign and screen reviews](./admin/README.md)
 - [Design Overview](./DESIGN_OVERVIEW.md)
 - [Order Import Design](./ORDER_IMPORT_DESIGN.md)
 - [Event sourcing architecture, collections and replay](../../EVENT_SOURCING_ARCHITECTURE.md)

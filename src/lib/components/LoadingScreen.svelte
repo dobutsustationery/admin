@@ -1,6 +1,6 @@
 <script lang="ts">
   export let status: "initializing" | "loading" | "ready" = "initializing";
-  export let progress = 0;
+  export let progress: number | undefined = undefined;
   export let message = "Starting up...";
   export let detail = "";
 </script>
@@ -9,13 +9,19 @@
   <div class="loading-overlay">
     <div class="content">
       <div class="logo">Dobutsu Admin</div>
-      <div class="progress-track" class:indeterminate={progress <= 0}>
-        <div
-          class="progress-fill"
-          style="width: {Math.max(progress, 2)}%"
-        ></div>
+      <div
+        class="progress-track"
+        class:indeterminate={progress === undefined}
+        role="progressbar"
+        aria-label={message}
+        aria-valuenow={progress === undefined
+          ? undefined
+          : Number(progress.toFixed(1))}
+        aria-valuetext={progress === undefined ? undefined : detail}
+      >
+        <div class="progress-fill" style="width: {progress ?? 0}%"></div>
       </div>
-      {#if status === "loading" && progress > 0}
+      {#if status === "loading" && progress !== undefined}
         <div class="progress-label">{progress.toFixed(1)}%</div>
       {/if}
       <div class="message">{message}</div>

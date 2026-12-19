@@ -165,39 +165,11 @@ store.dispatch(action_name({ ...payload }));
 
 ## E2E Testing
 
-E2E tests are the **primary verification mechanism**. Each test suite in `e2e/NNN-name/` contains:
-
-- `NNN-name.spec.ts` — Playwright tests
-- `README.md` — Source of truth for functionality validation (includes screenshot gallery)
-- `screenshots/` — Visual regression baselines (committed to git, 0-pixel tolerance)
-
-Tests run serially (workers: 1), no retries. Screenshots are captured on every test. Visual regression uses exact pixel matching — update baselines deliberately.
-
-Test data loads from `e2e/test-data/firestore-export.json`. The emulator is pre-populated before tests run.
-
-### E2E Guidelines (CRITICAL — follow exactly)
-
-1. **Zero pixel tolerance** — Screenshots use exact pixel matching. Never adjust tolerances. If a screenshot doesn't match, fix the code or deliberately update the baseline.
-
-2. **No `waitForTimeout`** — Banned. The pre-commit hook (`scripts/check-no-wait-for-timeout.js`) will reject any commit containing it. Use proper wait mechanisms instead:
-   - `page.waitForLoadState("domcontentloaded" | "networkidle")`
-   - `element.waitFor({ state: "visible" | "hidden" })`
-   - `expect(element).toBeVisible()`
-   - `page.waitForSelector()`
-
-3. **Short, explicit timeouts** — When a timeout is needed, set it short and targeted. Long timeouts mask bugs and slow down the suite. Never use timeouts as a proxy for "wait until ready."
-
-4. **Tests must pass reliably** — Flaky tests are broken tests. If a test fails intermittently, that is a real bug to fix, not a condition to work around with retries or sleeps.
-
-5. **Do not blame race conditions** — If a test fails, assume your change broke it. Investigate the failure. "It's a race condition" is almost never correct and is a distraction from the real cause.
-
-6. **Failing tests are your fault** — When your change causes a test to fail, fix your code, not the test. Only update test baselines/assertions when the new behavior is intentional and correct.
-
-7. **Write E2E tests for every new feature** — Every new user-facing capability needs a corresponding E2E test. No feature is complete without test coverage.
+Follow [E2E_GUIDE.md](E2E_GUIDE.md) for every new screen. Use TestStepHelper, generated verification documents, DOM assertions and exact screenshots. The maximum wait for any condition is 2,000 ms. Do not add sleeps or retries.
 
 ### Git Hooks
 
-- **Pre-commit** (`.husky/pre-commit`): Runs `npm run ci` (which includes the `waitForTimeout` ban check), `npm run check` (type-check), and the full unit test suite (`bun run test`). Fix all failures before committing.
+- **Pre-commit** (`.husky/pre-commit`): Runs `npm run ci`, `npm run check` (type-check), and the full unit test suite (`bun run test`). Fix all failures before committing.
 
 - **Pre-push** (`.husky/pre-push`): Runs the full E2E suite against isolated emulator ports (offset +10000 from defaults to avoid conflicts). Also runs live integration tests and fixture health checks. Push will be blocked until all pass.
 

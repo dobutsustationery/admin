@@ -65,8 +65,8 @@ test("Amazon order becomes ready without a second deduction and keeps quantities
       creator: "fixture",
       timestamp: Timestamp.fromMillis(at + 30),
     });
-    await page.goto("/orders");
-    const row = page.getByRole("row").filter({ hasText: `amazon:${id}` });
+    await page.goto("/orders?q=" + id);
+    const row = page.getByRole("listitem").filter({ hasText: id });
     await expect(row).toContainText("Pending payment — do not ship");
     await refs[2].set({
       type: "amazon_order_reconciled",
@@ -82,7 +82,8 @@ test("Amazon order becomes ready without a second deduction and keeps quantities
       timestamp: Timestamp.fromMillis(at + 50),
     });
     await expect(row).toContainText("Ready to ship");
-    await row.click();
+    await row.getByRole("button", { name: "#" + id }).click();
+    await row.getByRole("link", { name: "Open read-only order" }).click();
     await expect(page.getByRole("status")).toHaveText("Amazon: Ready to ship");
     await expect(
       page.getByRole("link", { name: "Open order in Amazon Seller Central" }),
@@ -100,6 +101,11 @@ test("Amazon order becomes ready without a second deduction and keeps quantities
     });
     await page.reload();
     await expect(page.getByRole("status")).toHaveText("Amazon: Ready to ship");
+    await page.getByRole("link", { name: "Back to customer orders" }).click();
+    await expect(
+      page.getByRole("searchbox", { name: "Search orders" }),
+    ).toHaveValue(id);
+    await expect(row).toContainText("Ready to ship");
   } finally {
     for (const ref of refs) await ref.delete();
     await deleteApp(app);
