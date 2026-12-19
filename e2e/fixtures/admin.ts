@@ -45,7 +45,7 @@ export const test = base.extend<
 
 // Firebase restores the identity before the app finishes checking Google
 // scopes. Only then does it fetch the event configuration and mount a header.
-export async function waitForAdminIdentity(page: Page) {
+export async function waitForAdminHeader(page: Page) {
   await page.waitForFunction(
     (expected) =>
       (window as any).__firebaseAuth?.currentUser?.email === expected,
@@ -55,10 +55,6 @@ export async function waitForAdminIdentity(page: Page) {
   await expect(
     page.getByRole("progressbar", { name: "Initializing authentication..." }),
   ).toHaveCount(0);
-}
-
-export async function waitForAdminHeader(page: Page) {
-  await waitForAdminIdentity(page);
   await expect(page.getByRole("banner", { name: "Admin" })).toBeVisible();
 }
 

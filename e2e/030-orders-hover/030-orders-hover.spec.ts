@@ -1,9 +1,4 @@
-import {
-  test,
-  expect,
-  waitForAdmin,
-  waitForAdminIdentity,
-} from "../fixtures/admin";
+import { test, expect, waitForAdmin } from "../fixtures/admin";
 
 test("Customer orders waits for a click across deployments", async ({
   page,
@@ -20,12 +15,13 @@ test("Customer orders waits for a click across deployments", async ({
     .getByRole("link", { name: /Customer orders/ });
   // A new deployment removes the old Orders module. SvelteKit can respond
   // to the 404 by doing a full navigation, even during speculative loading.
-  let missingModuleRequests = 0;
+  let moduleRequests = 0;
+  let hovering = true;
   await page.route(
     "**/_app/immutable/nodes/*.js",
     (route) => {
-      missingModuleRequests++;
-      return route.fulfill({ status: 404 });
+      moduleRequests++;
+      return hovering ? route.fulfill({ status: 404 }) : route.continue();
     },
     { times: 1 },
   );
@@ -52,16 +48,18 @@ test("Customer orders waits for a click across deployments", async ({
     ],
   });
   await expect(page).toHaveURL("/");
-  expect(missingModuleRequests).toBe(0);
+  expect(moduleRequests).toBe(0);
+  // Serve the real Orders module on activation so this tests the link
+  // independently of SvelteKit's recovery from a failed chunk request.
+  hovering = false;
   await orders.click();
   await expect(page).toHaveURL(/\/orders\/?$/);
-  await waitForAdminIdentity(page);
   await expect(
     page.getByRole("navigation", { name: "Main navigation" }),
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Orders", exact: true }),
   ).toBeVisible();
-  expect(missingModuleRequests).toBe(1);
+  expect(moduleRequests).toBe(1);
   steps.generateDocs();
 });

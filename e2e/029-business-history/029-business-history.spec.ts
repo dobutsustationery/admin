@@ -21,24 +21,37 @@ test("Business replay measures completed pages", async ({ page, steps }) => {
     await db
       .doc("event_stream_config/current")
       .set({ mode: "split", version: 1, generation: "progress" });
+    // Keep the catalog and cost ledger small while exercising both pages.
+    // The final stock receipt proves the last event was applied.
+    const id = "4900000000000";
+    const receipt = {
+      type: "update_item",
+      payload: {
+        id,
+        item: {
+          janCode: id,
+          qty: 625,
+          pieces: 1,
+          shipped: 0,
+          description: "Pencil",
+        },
+      },
+    };
     for (let start = 0; start < 625; start += 500) {
       const batch = db.batch();
       for (let i = start; i < Math.min(625, start + 500); i++) {
-        const id = String(4900000000000 + i);
         batch.set(db.collection("business").doc("item-" + i), {
           timestamp: Timestamp.fromMillis(Date.UTC(2025, 0, 1) + i),
           creator: "test",
-          type: "update_item",
-          payload: {
-            id,
-            item: {
-              janCode: id,
-              qty: 1,
-              pieces: 1,
-              shipped: 0,
-              description: "Pencil",
-            },
-          },
+          ...(i === 624
+            ? receipt
+            : {
+                type: "set_stock_order_meta",
+                payload: {
+                  orderId: "pencils",
+                  meta: { expectedItemCount: i + 1 },
+                },
+              }),
         });
       }
       await batch.commit();
