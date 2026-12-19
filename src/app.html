@@ -7,8 +7,9 @@
     %sveltekit.head%
   </head>
 
+  <!-- A stale route chunk can make SvelteKit navigate during a hover preload. -->
   <body
-    data-sveltekit-preload-data="hover"
+    data-sveltekit-preload-data="off"
     style="
       margin: 0;
       padding: 0;

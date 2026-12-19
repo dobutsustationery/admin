@@ -45,13 +45,17 @@ export const test = base.extend<
 
 // Cold starts restore Firebase identity before the app loads its event
 // configuration, mounts the header and replays the inventory.
-export async function waitForAdminHeader(page: Page) {
+export async function waitForAdminIdentity(page: Page) {
   await page.waitForFunction(
     (expected) =>
       (window as any).__firebaseAuth?.currentUser?.email === expected,
     email,
     { timeout: 2000 },
   );
+}
+
+export async function waitForAdminHeader(page: Page) {
+  await waitForAdminIdentity(page);
   await expect(page.getByRole("banner", { name: "Admin" })).toBeVisible();
 }
 
