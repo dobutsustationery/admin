@@ -43,8 +43,8 @@ export const test = base.extend<
   },
 });
 
-// Cold starts restore Firebase identity before the app loads its event
-// configuration, mounts the header and replays the inventory.
+// Firebase restores the identity before the app finishes checking Google
+// scopes. Only then does it fetch the event configuration and mount a header.
 export async function waitForAdminIdentity(page: Page) {
   await page.waitForFunction(
     (expected) =>
@@ -52,6 +52,9 @@ export async function waitForAdminIdentity(page: Page) {
     email,
     { timeout: 2000 },
   );
+  await expect(
+    page.getByRole("progressbar", { name: "Initializing authentication..." }),
+  ).toHaveCount(0);
 }
 
 export async function waitForAdminHeader(page: Page) {
