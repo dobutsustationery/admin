@@ -33,7 +33,7 @@ test.describe("Orders Page", () => {
     // ====================================================================
     // STEP 1: Signed Out
     // ====================================================================
-    await page.goto("/orders", { waitUntil: "load" });
+    await page.goto("/legacy/orders", { waitUntil: "load" });
 
     console.log("🔍 Waiting for sign-in button...");
     const signInButton = page.locator('button:has-text("Sign In")');

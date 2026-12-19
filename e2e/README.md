@@ -10,6 +10,8 @@ Start with the [E2E guide](../E2E_GUIDE.md) for the TestStepHelper API, DOM veri
 - [Account](028-account/README.md)
 - [Business history replay](029-business-history/README.md)
 - [Opening customer orders](030-orders-hover/README.md)
+- [Customer orders](031-customer-orders/README.md)
+- [Amazon order refresh](032-amazon-refresh/README.md)
 
 Run `npm run test:e2e` from the repository root for non-live coverage. For a particular scenario use `npm run test:e2e -- 027-today`. The HTML report is available through `npm run test:e2e:report`.
 

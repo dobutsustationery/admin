@@ -5,7 +5,7 @@ import { TestStepHelper } from "../helpers/test-step-helper";
 const email = "admin-ui@example.com";
 export const expect = originalExpect.configure({ timeout: 2000 });
 export const test = base.extend<
-  { steps: TestStepHelper },
+  { steps: TestStepHelper; sampleOrders: boolean },
   { adminData: typeof seedAdmin }
 >({
   adminData: [
@@ -20,6 +20,7 @@ export const test = base.extend<
     },
     { scope: "worker" },
   ],
+  sampleOrders: true,
   fixedEmail: email,
   actionTimeout: 2000,
   navigationTimeout: 2000,
@@ -36,8 +37,12 @@ export const test = base.extend<
       "--force-color-profile=srgb",
     ],
   },
-  steps: async ({ authenticatedPage: page, request, adminData }, use, info) => {
-    await adminData(request);
+  steps: async (
+    { authenticatedPage: page, request, adminData, sampleOrders },
+    use,
+    info,
+  ) => {
+    await adminData(request, sampleOrders);
     await page.clock.setFixedTime(new Date("2025-01-15T10:00:00Z"));
     await use(new TestStepHelper(page, info));
   },

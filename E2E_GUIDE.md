@@ -31,6 +31,8 @@ test("Open the account", async ({ page, steps }) => {
 
 Each step runs its DOM checks before comparing pixels and records the same checks and image for the README. A slug describes the state. The helper owns the filename, counter starting at 000 and Markdown. Never hand-number steps, edit the gallery by hand or split a new step between screenshot and documentation helpers. Older tests still use FlowHelper or separate helpers. Migrate those as their screens change.
 
+The [Amazon refresh test](e2e/032-amazon-refresh/032-amazon-refresh.spec.ts) combines the admin fixture with [queued requests](e2e/fixtures/queued-requests.ts) using Playwright's `mergeTests`. Use this combination when a screen submits work to the Functions emulator. It pauses background triggers before the first write so the test can supply deterministic worker events without calling real marketplaces.
+
 ## Exact comparisons
 
 - Every visual checkpoint needs a meaningful DOM assertion. Check values, names, selection, focus, disabled reasons and the resulting record or destination. Exercise failures and recovery as well as success.
@@ -44,7 +46,7 @@ Each step runs its DOM checks before comparing pixels and records the same check
 Use the project's Nix shell (`nix develop` or the approved direnv environment). Install dependencies and Playwright Chromium. Run from the project root.
 
 ```sh
-npm run test:e2e -- 026-admin 027-today 028-account 029-business 030-orders
+npm run test:e2e -- 026-admin 027-today 028-account 029-business 030-orders 031-customer 032-amazon
 npm run test:e2e -- 027-today --update-snapshots
 npm run test:e2e -- 027-today
 npm run test:e2e

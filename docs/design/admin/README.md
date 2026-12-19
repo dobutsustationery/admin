@@ -19,7 +19,7 @@ I land on **Today** at `/`. Clicking **Dobutsu** always brings me back. The top 
 
 ## Screen reviews
 
-Each link opens a single review. The route printed there identifies the current experience it replaces. Review the picture, walk through the first-person stories, then use **Screen review** to agree on visible results and edge cases. Approval applies only to that screen. The first implementation covers Today, Account and the omnibox. Item history and other destinations still use their existing routes. The original dashboard and account are available at `/legacy` and `/legacy/account`.
+Each link opens a single review. The route printed there identifies the current experience it replaces. Review the picture, walk through the first-person stories, then use **Screen review** to agree on visible results and edge cases. Approval applies only to that screen. The first implementation covers Today, Account, Customer orders and the omnibox. Item history and other destinations still use their existing routes. The original dashboard, account and orders list are available at `/legacy`, `/legacy/account` and `/legacy/orders`.
 
 ### Getting started
 

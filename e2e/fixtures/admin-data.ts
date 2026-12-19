@@ -14,7 +14,10 @@ function emulatorHost() {
   return host;
 }
 
-export async function seedAdmin(request: APIRequestContext) {
+export async function seedAdmin(
+  request: APIRequestContext,
+  sampleOrders = true,
+) {
   const host = emulatorHost();
   const projectId = "demo-test-project";
   await request.delete(
@@ -50,7 +53,7 @@ export async function seedAdmin(request: APIRequestContext) {
         },
       });
     }
-    for (let i = 0; i < 21; i++)
+    for (let i = 0; i < (sampleOrders ? 21 : 0); i++)
       record("package_item", {
         orderID: `order-${i + 1}`,
         itemKey: `490000000000${i % 6}`,

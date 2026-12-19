@@ -65,7 +65,7 @@
         <span class="icon">✨</span>
         Create Listings
       </a>
-      <a href="/orders" class="card action">
+      <a href="/legacy/orders" class="card action">
         <span class="icon">📦</span>
         Customer Orders
       </a>

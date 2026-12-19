@@ -54,11 +54,9 @@ test("Customer orders waits for a click across deployments", async ({
   hovering = false;
   await orders.click();
   await expect(page).toHaveURL(/\/orders\/?$/);
+  await expect(page.getByRole("banner", { name: "Admin" })).toBeVisible();
   await expect(
-    page.getByRole("navigation", { name: "Main navigation" }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "Orders", exact: true }),
+    page.getByRole("heading", { name: "Customer orders", exact: true }),
   ).toBeVisible();
   expect(moduleRequests).toBe(1);
   steps.generateDocs();

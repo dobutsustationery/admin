@@ -22,6 +22,7 @@
   import ImageThumbnail from "$lib/components/ImageThumbnail.svelte";
   const items = selectStore(store, (s) => s.inventory.idToItem);
   const orders = selectStore(store, (s) => s.inventory.orderIdToOrder);
+  const etsyExceptions = selectStore(store, (s) => s.inventory.etsyExceptions);
   const proposals = selectStore(store, (s) => s.listingCreation.proposals);
   const receipts = selectStore(store, (s) => s.orderReceipts?.orders);
   const tasks = [
@@ -53,7 +54,8 @@
     .filter((r) => !r.completed)
     .at(-1);
   $: unmatched = Object.values<OrderInfo>($orders).reduce(
-    (sum, o) => sum + (o.unmatchedLines?.length || 0),
+    (sum, o) =>
+      sum + (o.unmatchedLines?.length || $etsyExceptions?.[o.id]?.length || 0),
     0,
   );
   $: queues = [

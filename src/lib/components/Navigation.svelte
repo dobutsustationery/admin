@@ -35,7 +35,7 @@
   const links = [
     { href: "/legacy", label: "Dashboard", icon: Home },
     { href: "/inventory", label: "Inventory", icon: ClipboardList },
-    { href: "/orders", label: "Customer Orders", icon: Package },
+    { href: "/legacy/orders", label: "Customer Orders", icon: Package },
     { href: "/customs-summary", label: "Customs Summary", icon: ClipboardList },
     { href: "/order-receipt", label: "Receive Order", icon: Package },
     { href: "/live-event-import", label: "Live Event Import", icon: Import },
@@ -116,7 +116,7 @@
     },
   ];
   const detailParents: Record<string, string> = {
-    "/order": "/orders",
+    "/order": "/legacy/orders",
     "/listing-detail": "/shopify-products",
     "/cost-ledger-editor": "/unpriced",
     "/rekeyitem": "/inventory",

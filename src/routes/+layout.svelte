@@ -157,7 +157,7 @@
   let loadingDetail = "";
   let navigationOpen = false;
   $: route = $page.url.pathname.replace(/\/+$/, "") || "/";
-  $: modern = route === "/" || route === "/account";
+  $: modern = ["/", "/account", "/orders"].includes(route);
   let isRefreshingTokens = false;
   let refreshRequired = false;
 
