@@ -101,6 +101,11 @@ test("Amazon order becomes ready without a second deduction and keeps quantities
     });
     await page.reload();
     await expect(page.getByRole("status")).toHaveText("Amazon: Ready to ship");
+    await page.getByRole("link", { name: "Back to customer orders" }).click();
+    await expect(
+      page.getByRole("searchbox", { name: "Search orders" }),
+    ).toHaveValue(id);
+    await expect(row).toContainText("Ready to ship");
   } finally {
     for (const ref of refs) await ref.delete();
     await deleteApp(app);

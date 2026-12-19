@@ -23,14 +23,10 @@
 
   $: orderID = $page.url.searchParams.get("orderId");
   $: back = $page.url.searchParams.get("back");
-  $: email =
-    $page.url.searchParams.get("email") ||
-    (orderID && state.inventory.orderIdToOrder[orderID]?.email) ||
-    "";
-  $: product =
-    $page.url.searchParams.get("product") ||
-    (orderID && state.inventory.orderIdToOrder[orderID]?.product) ||
-    "";
+  $: fromQueue = back === "/orders" || back?.startsWith("/orders?");
+  $: email = $page.url.searchParams.get("email");
+  $: product = $page.url.searchParams.get("product");
+  $: selected = orderID ? state.inventory.orderIdToOrder[orderID] : undefined;
 
   let orderItems: LineItem[] = [];
   $: amazonOrder = orderID
@@ -165,9 +161,7 @@
   $: orderItemsR = [...orderItems].reverse();
 </script>
 
-{#if back === "/orders" || back?.startsWith("/orders?")}<a href={back}
-    ><u>Back to customer orders</u></a
-  >{/if}
+{#if fromQueue && back}<a href={back}><u>Back to customer orders</u></a>{/if}
 {#if amazonOrder}
   <p role="status">Amazon: {amazonLabel}</p>
   <p>
@@ -199,7 +193,15 @@
     </span>
   </div>
 {/if}
-<p>Order: {product} ({orderID}) for {email}</p>
+{#if fromQueue}
+  <p>
+    Order {orderID}{#if selected?.product || product}
+      · {selected?.product || product}{/if}{#if selected?.email || email}
+      · {selected?.email || email}{/if}
+  </p>
+{:else}
+  <p>Order: {product} ({orderID}) for {email}</p>
+{/if}
 <table>
   <thead
     ><tr>
