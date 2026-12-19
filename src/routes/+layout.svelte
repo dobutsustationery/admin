@@ -152,7 +152,7 @@
 
   let me: User = { signedIn: false };
   let loadingState: "initializing" | "loading" | "ready" = "initializing";
-  let loadingProgress = 0;
+  let loadingProgress: number | undefined;
   let loadingMessage = "Starting up...";
   let loadingDetail = "";
   let navigationOpen = false;
@@ -299,7 +299,7 @@
             // Only transition to loading if we aren't already listening
             if (!unsubscribeBroadcast) {
               loadingState = "loading";
-              loadingProgress = 0;
+              loadingProgress = undefined;
               loadingMessage = snapshotMetadata
                 ? "Checking for new actions..."
                 : "Counting actions...";
@@ -369,6 +369,7 @@
       controller.abort();
       initialSyncReady.set(false);
       loadingState = "loading";
+      loadingProgress = undefined;
       loadingMessage = "Business history failed to load. Reload to retry.";
       loadingDetail = error.message;
       console.error(error);
@@ -380,9 +381,12 @@
       pending: (count) => {
         unsyncedActions = count;
       },
-      progress: (n) => {
+      progress: (loaded, total) => {
         loadingMessage = "Loading business history…";
-        loadingDetail = n.toLocaleString() + " actions";
+        loadingProgress = total ? (loaded / total) * 100 : undefined;
+        loadingDetail = total
+          ? `${loaded.toLocaleString()} / ${total.toLocaleString()} actions`
+          : `${loaded.toLocaleString()} actions loaded`;
       },
       async apply(events, live) {
         for (const event of events)
@@ -462,7 +466,7 @@
         resumeCursor: snapshotMetadata,
         onProgress: (progress: BroadcastProgress) => {
           loadingState = "loading";
-          loadingProgress = progress.percent;
+          loadingProgress = progress.total ? progress.percent : undefined;
           loadingMessage = progress.message;
           if (progress.total > 0) {
             loadingDetail = `${progress.loaded.toLocaleString()} / ${progress.total.toLocaleString()} actions`;
